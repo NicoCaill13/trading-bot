@@ -12,6 +12,7 @@ import { assessIndexRegime, combineRegimes } from './marketRegime';
 import { createNewsProvider } from './newsProvider';
 import { alertInfo } from './notifier';
 import { detectEpisodicPivot } from './patterns/episodicPivot';
+import { detectElasticBounce } from './patterns/elasticBounce';
 import { detectCupAndHandle, detectFlatBase, detectKullamagiFlag } from './patterns/continuation';
 import { detectEtei, detectWyckoffSpring } from './patterns/reversal';
 import { detectVcp } from './patterns/vcp';
@@ -164,6 +165,7 @@ function continuationOpts(): ContinuationOpts {
     flagVolDryUpRatio: p.flagVolDryUpRatio,
     flagAdrRiskMultiple: p.flagAdrRiskMultiple,
     adrLookbackDays: config.universe.adrLookbackDays,
+    flatBaseMinBars: p.flatBaseMinBars,
     flatBaseBars: p.flatBaseBars,
     flatBaseAtrShort: p.flatBaseAtrShort,
     flatBaseAtrRef: p.flatBaseAtrRef,
@@ -194,6 +196,7 @@ function detectChartSetup(bars: readonly PriceBar[]): SwingSetup | null {
     swingWing: config.patterns.swingWing,
     springReclaimRvol: config.patterns.minBreakoutRvol,
     springSupportTolerancePct: 0.005,
+    springMinDepthPct: config.patterns.springMinDepthPct,
     eteiBreakoutRvol: config.patterns.minBreakoutRvol,
     rvolAvgDays: config.patterns.rvolAvgDays,
     maxAgeBars: config.patterns.reversalMaxAgeBars,
@@ -277,6 +280,8 @@ function emptyFunnel(universe: number): FunnelStats {
     chartSetups: 0,
     episodicCandidates: 0,
     episodicPass: 0,
+    elasticCandidates: 0,
+    elasticPass: 0,
     rejectedOverheadSupply: 0,
     rejectedWideRisk: 0,
     published: 0,
@@ -306,7 +311,11 @@ function tryPublish(
     config.referenceSizing.riskPerTradePct,
     config.referenceSizing.maxPositionPct,
   );
-  if (plan === null || plan.riskPct > config.patterns.maxRiskPct) {
+  const isElastic = setup.track === 'ELASTIC_BOUNCE' || setup.pattern === 'ELASTIC_BOUNCE';
+  const maxRiskAllowed = isElastic
+    ? Math.max(config.elasticBounce.baseMaxRiskPct, config.elasticBounce.adrRiskMultiple * (adr / 100))
+    : config.patterns.maxRiskPct;
+  if (plan === null || plan.riskPct > maxRiskAllowed) {
     funnel.rejectedWideRisk++;
     return null;
   }
@@ -315,6 +324,7 @@ function tryPublish(
     ? evaluateWeeklyClearance(weekly, plan.entry, setup.stop, config.weekly.overheadBufferPct)
     : null;
   if (
+    !isElastic &&
     clearance !== null &&
     !clearance.blueSky &&
     clearance.roomToResistanceR !== null &&
@@ -342,6 +352,7 @@ function tryPublish(
     card: {
       symbol,
       exchange,
+      track: isElastic ? 'ELASTIC_BOUNCE' : 'TREND',
       pattern: setup.pattern,
       state: setup.state,
       grade: scored.grade,
@@ -358,6 +369,9 @@ function tryPublish(
       adrPct: adr,
       rvol: setup.rvol,
       distanceFromHigh52wPct: distance,
+      mm7Daily: setup.mm7Daily ?? null,
+      mm20Daily: setup.mm20Daily ?? null,
+      weeklyBollingerLower: setup.weeklyBollingerLower ?? null,
       ema10: template?.ema10 ?? null,
       ema20: template?.ema20 ?? null,
       sma50: template?.sma50 ?? null,
@@ -453,7 +467,7 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
   const combined = combineRegimes(regimes);
 
   const funnel = emptyFunnel(assets.length);
-  const liquid: { symbol: string; bars: PriceBar[]; dated: DatedDailyBar[] }[] = [];
+  const liquid: { symbol: string; bars: PriceBar[]; dated: DatedDailyBar[]; dollarVolume: number }[] = [];
 
   for (const asset of assets) {
     const raw = series.get(asset.symbol);
@@ -463,7 +477,7 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     if (!(last.close >= config.universe.minClosePrice)) continue;
     const dollarVolume = averageDollarVolume(bars, config.universe.dollarVolumeDays);
     if (dollarVolume === null || dollarVolume < config.universe.minDollarVolume) continue;
-    liquid.push({ symbol: asset.symbol, bars, dated: toDatedDailyBars(raw) });
+    liquid.push({ symbol: asset.symbol, bars, dated: toDatedDailyBars(raw), dollarVolume });
   }
   funnel.liquid = liquid.length;
 
@@ -514,29 +528,68 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     const episodic = detectEpisodicPivot(entry.bars, config.episodicPivot);
     if (episodic !== null) {
       // Reject episodic gaps trapped below a Stage 4 weekly 30-week MA.
-      if (weekly !== null && weekly.close <= weekly.sma30w) continue;
-      funnel.episodicCandidates++;
-      const draft = tryPublish(
-        entry.symbol,
-        exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+      if (weekly === null || weekly.close > weekly.sma30w) {
+        funnel.episodicCandidates++;
+        const draft = tryPublish(
+          entry.symbol,
+          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+          entry.bars,
+          weekly,
+          episodic,
+          rs,
+          adr,
+          funnel,
+        );
+        if (draft !== null) {
+          funnel.episodicPass++;
+          drafts.push(draft);
+        }
+      }
+    }
+
+    // Track 2 — Elastic Oversold Bounce (Bollinger Weekly + MM7 Daily).
+    // Only evaluated when the name is NOT already a Stage-2 Trend Template leader.
+    if (!template?.passed) {
+      const elastic = detectElasticBounce(
         entry.bars,
+        weeks,
         weekly,
-        episodic,
-        rs,
+        entry.dollarVolume,
         adr,
-        funnel,
+        config.elasticBounce,
       );
-      if (draft !== null) {
-        funnel.episodicPass++;
-        drafts.push(draft);
+      if (elastic !== null) {
+        funnel.elasticCandidates = (funnel.elasticCandidates ?? 0) + 1;
+        const draft = tryPublish(
+          entry.symbol,
+          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+          entry.bars,
+          weekly,
+          elastic,
+          rs,
+          adr,
+          funnel,
+        );
+        if (draft !== null) drafts.push(draft);
       }
     }
   }
 
-  const cards = (await attachCatalysts(drafts, tradingDay))
-    .sort((a, b) => b.masterScore - a.masterScore || a.symbol.localeCompare(b.symbol));
+  const resolvedCards = await attachCatalysts(drafts, tradingDay);
+  const byScore = (a: StudyCard, b: StudyCard): number =>
+    b.masterScore - a.masterScore || a.symbol.localeCompare(b.symbol);
+  const trendCards = resolvedCards
+    .filter(card => card.track !== 'ELASTIC_BOUNCE')
+    .sort(byScore);
+  const elasticCards = resolvedCards
+    .filter(card => card.track === 'ELASTIC_BOUNCE')
+    .sort(byScore)
+    .slice(0, config.elasticBounce.maxPublished);
+  const cards = [...trendCards, ...elasticCards];
+
   funnel.published = cards.length;
   funnel.episodicPass = cards.filter(card => card.pattern === 'EPISODIC_PIVOT').length;
+  funnel.elasticPass = elasticCards.length;
 
   const spy = series.get('SPY');
   let benchmarkReturn: number | null = null;
@@ -569,7 +622,8 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
 
   log.info(
     `Scan ${tradingDay}: published ${cards.length} ` +
-    `(template ${funnel.templatePass}, weekly Stage 2 ${funnel.weeklyTrendPass}, ` +
+    `(trend ${trendCards.length}, elastic ${elasticCards.length}/${funnel.elasticCandidates ?? 0}, ` +
+    `template ${funnel.templatePass}, weekly Stage 2 ${funnel.weeklyTrendPass}, ` +
     `episodic ${funnel.episodicPass}, overhead supply ${funnel.rejectedOverheadSupply}, ` +
     `wide stop ${funnel.rejectedWideRisk})`,
   );

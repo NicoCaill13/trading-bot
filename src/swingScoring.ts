@@ -58,12 +58,45 @@ function scoreWeekly(
   return trendPts + clearancePts + accumPts;
 }
 
+function scoreElasticSetup(input: ScoreInput): ScoreResult {
+  const { setup, riskPct, adrPct } = input;
+  const entry = setup.pivot;
+  const mm20 = setup.mm20Daily ?? setup.target1Override ?? entry;
+  const rewardPerShare = Math.max(0, mm20 - entry);
+  const riskPerShare = Math.max(1e-9, entry * riskPct);
+  const rrToMm20 = rewardPerShare / riskPerShare;
+  const upsidePct = entry > 0 ? rewardPerShare / entry : 0;
+
+  // 1. Reward-to-risk toward Daily SMA20 (up to 35 pts)
+  const rrPts = 35 * clamp01((rrToMm20 - 1.0) / 2.2);
+  // 2. Raw bounce amplitude toward Daily SMA20 (up to 25 pts)
+  const upsidePts = 25 * clamp01(upsidePct / 0.22);
+  // 3. Trigger state & volume participation (up to 20 pts)
+  const rvol = setup.rvol ?? 1;
+  const stateBase = setup.state === 'FRESH_BREAKOUT' ? 12 : 9;
+  const triggerPts = stateBase + 8 * clamp01((rvol - 0.8) / 1.5);
+  // 4. Volatility spring / ADR vs stop asymmetry (up to 20 pts)
+  const adr = adrPct / 100;
+  const adrPts = 10 * clamp01((adrPct - 5) / 6);
+  const stopPts = riskPct <= 0 ? 0 : 10 * clamp01((1.3 * adr) / riskPct);
+
+  const masterScore = Math.round(rrPts + upsidePts + triggerPts + adrPts + stopPts);
+  let grade: StudyGrade = 'B';
+  if (masterScore >= 80) grade = 'A+';
+  else if (masterScore >= 65) grade = 'A';
+  return { masterScore, grade };
+}
+
 /**
  * 100-point multi-timeframe study score.
- * RS 20, daily contraction / dry-up 20, weekly structure / S-R clearance 20,
+ * Trend setups: RS 20, daily contraction / dry-up 20, weekly structure / S-R 20,
  * pivot location & breakout volume 15, 52-week high proximity 15, risk vs ADR 10.
+ * Elastic setups use dedicated mean-reversion asymmetry scoring.
  */
 export function scoreSetup(input: ScoreInput): ScoreResult {
+  if (input.setup.pattern === 'ELASTIC_BOUNCE' || input.setup.track === 'ELASTIC_BOUNCE') {
+    return scoreElasticSetup(input);
+  }
   const rs = input.rsRating === null ? 0 : clamp01(input.rsRating / 99) * 20;
 
   const dry = input.setup.volumeDryUpRatio === null
@@ -132,8 +165,8 @@ export function buildTheoreticalPlan(
   return {
     entry,
     riskPct,
-    target2r: entry + 2 * riskPerShare,
-    target3r: entry + 3 * riskPerShare,
+    target2r: setup.target1Override ?? entry + 2 * riskPerShare,
+    target3r: setup.target2Override ?? entry + 3 * riskPerShare,
     qty,
   };
 }

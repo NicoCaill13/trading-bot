@@ -69,11 +69,16 @@ export function detectVcp(bars: readonly PriceBar[], opts: VcpOpts): SwingSetup 
   if (!(pivot > tailLow)) return null;
   depths.push((pivot - tailLow) / pivot);
 
-  const used = depths.slice(-opts.maxContractions);
-  if (used.length < opts.minContractions) return null;
-  if (!contractionsAreTightening(used, opts.contractionRatio, opts.maxLastContraction)) {
-    return null;
+  const maxTake = Math.min(opts.maxContractions, depths.length);
+  let used: number[] | null = null;
+  for (let count = maxTake; count >= opts.minContractions; count--) {
+    const candidate = depths.slice(-count);
+    if (contractionsAreTightening(candidate, opts.contractionRatio, opts.maxLastContraction)) {
+      used = candidate;
+      break;
+    }
   }
+  if (used === null) return null;
 
   const globalPivot = windowStart + lastHigh;
   const dryFrom = globalPivot;

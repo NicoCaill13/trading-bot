@@ -32,6 +32,17 @@ describe('detectWyckoffSpring', () => {
     assert.equal(setup.pattern, 'WYCKOFF_SPRING');
     assert.equal(setup.state, 'FRESH_BREAKOUT');
   });
+
+  it('ignores a 1-cent tick under support (no false spring)', () => {
+    const bars: PriceBar[] = [];
+    const support = 226.51;
+    for (let i = 0; i < 20; i++) bars.push(bar(support + 5, support + 6, support + 3, 100));
+    bars[5] = bar(support, support + 1, support, 80);
+    bars[12] = bar(support, support + 1, support, 80);
+    bars.push(bar(support + 0.2, support + 1, 226.50, 90));
+    bars.push(bar(230.86, 231, support + 0.5, 500));
+    assert.equal(detectWyckoffSpring(bars, reversal), null);
+  });
 });
 
 describe('detectEpisodicPivot', () => {

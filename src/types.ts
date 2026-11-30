@@ -163,6 +163,8 @@ export type MarketRegimeStatus =
 
 export type SetupState = 'FORMING_AT_PIVOT' | 'FRESH_BREAKOUT';
 
+export type SetupTrack = 'TREND' | 'ELASTIC_BOUNCE';
+
 export type SwingPattern =
   | 'VCP'
   | 'CUP_HANDLE'
@@ -170,12 +172,14 @@ export type SwingPattern =
   | 'FLAT_BASE'
   | 'WYCKOFF_SPRING'
   | 'ETEI'
-  | 'EPISODIC_PIVOT';
+  | 'EPISODIC_PIVOT'
+  | 'ELASTIC_BOUNCE';
 
 export type StudyGrade = 'A+' | 'A' | 'B';
 
 export interface SwingSetup {
   pattern: SwingPattern;
+  track?: SetupTrack;
   state: SetupState;
   pivot: number;
   stop: number;
@@ -184,6 +188,12 @@ export interface SwingSetup {
   /** Average volume of the contraction / average volume before it. Lower is drier. */
   volumeDryUpRatio: number | null;
   contractionDepths: number[];
+  /** Optional structural targets (e.g. Daily SMA20 / Weekly resistance on mean-reversion). */
+  target1Override?: number;
+  target2Override?: number;
+  mm7Daily?: number | null;
+  mm20Daily?: number | null;
+  weeklyBollingerLower?: number | null;
 }
 
 export interface IndexRegime {
@@ -209,6 +219,8 @@ export interface FunnelStats {
   chartSetups: number;
   episodicCandidates: number;
   episodicPass: number;
+  elasticCandidates?: number;
+  elasticPass?: number;
   rejectedOverheadSupply: number;
   rejectedWideRisk: number;
   published: number;
@@ -217,6 +229,7 @@ export interface FunnelStats {
 export interface StudyCard {
   symbol: string;
   exchange: string;
+  track?: SetupTrack;
   pattern: SwingPattern;
   state: SetupState;
   grade: StudyGrade;
@@ -233,6 +246,9 @@ export interface StudyCard {
   adrPct: number;
   rvol: number | null;
   distanceFromHigh52wPct: number | null;
+  mm7Daily?: number | null;
+  mm20Daily?: number | null;
+  weeklyBollingerLower?: number | null;
   ema10: number | null;
   ema20: number | null;
   sma50: number | null;

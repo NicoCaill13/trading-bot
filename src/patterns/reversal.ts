@@ -5,6 +5,8 @@ export interface ReversalOpts {
   swingWing: number;
   springReclaimRvol: number;
   springSupportTolerancePct: number;
+  /** Minimum undercut depth under support so 1-cent ticks are never flagged. */
+  springMinDepthPct?: number;
   eteiBreakoutRvol: number;
   rvolAvgDays: number;
   /** Reclaim / breakout must sit on the last bar or the one before it. */
@@ -108,9 +110,11 @@ export function detectWyckoffSpring(
     if (!(mid > 0)) continue;
     if (Math.abs(touch1.price - touch2.price) / mid > tol) continue;
 
+    const minDepth = opts.springMinDepthPct ?? 0.008;
     for (let i = touch2.index + 1; i < bars.length; i++) {
       if (!(bars[i].low < mid)) continue;
       const springLow = bars[i].low;
+      if ((mid - springLow) / mid < minDepth) continue;
       for (let j = i + 1; j < bars.length; j++) {
         if (bars[j].close <= mid) continue;
         if (!freshEnough(j, bars.length, opts.maxAgeBars)) continue;
@@ -120,13 +124,13 @@ export function detectWyckoffSpring(
         if (bars[last].close < mid || extension > opts.maxExtensionPct) continue;
         return {
           pattern: 'WYCKOFF_SPRING',
-          state: j === last ? 'FRESH_BREAKOUT' : 'FORMING_AT_PIVOT',
+          state: 'FRESH_BREAKOUT',
           pivot: mid,
           stop: springLow,
           rvol,
-          thesis: 'Spring under support and reclaim on volume',
+          thesis: `Spring ${(100 * (mid - springLow) / mid).toFixed(1)}% under support and reclaim on volume`,
           volumeDryUpRatio: null,
-          contractionDepths: [],
+          contractionDepths: [(mid - springLow) / mid],
         };
       }
       break;

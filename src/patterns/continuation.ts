@@ -23,6 +23,7 @@ export interface ContinuationOpts extends PivotStateOpts {
   flagVolDryUpRatio: number;
   flagAdrRiskMultiple: number;
   adrLookbackDays: number;
+  flatBaseMinBars?: number;
   flatBaseBars: number;
   flatBaseAtrShort: number;
   flatBaseAtrRef: number;
@@ -222,13 +223,15 @@ export function detectKullamagiFlag(
   return null;
 }
 
-/** Tight horizontal base. Pivot is the box high, stop is the box low. */
+/** Tight horizontal base (15–25 sessions). Pivot is the box high, stop is the box low. */
 export function detectFlatBase(
   bars: readonly PriceBar[],
   opts: ContinuationOpts,
 ): SwingSetup | null {
   const n = bars.length;
-  const need = Math.max(opts.flatBaseBars, opts.flatBaseAtrRef);
+  const minLen = Math.min(opts.flatBaseMinBars ?? opts.flatBaseBars, opts.flatBaseBars);
+  const maxLen = opts.flatBaseBars;
+  const need = Math.max(minLen, opts.flatBaseAtrRef);
   if (n < need) return null;
 
   const atrShort = computeAtrSma(bars, n, opts.flatBaseAtrShort);
@@ -236,35 +239,36 @@ export function detectFlatBase(
   if (atrShort === null || atrRef === null || !(atrRef > 0)) return null;
   if (atrShort / atrRef > opts.flatBaseAtrCompressionRatio) return null;
 
-  const start = n - opts.flatBaseBars;
-  let hi = -Infinity;
-  let lo = Infinity;
-  let hiIndex = start;
-  for (let i = start; i < n; i++) {
-    if (bars[i].high > hi) {
-      hi = bars[i].high;
-      hiIndex = i;
+  for (let len = maxLen; len >= minLen; len--) {
+    if (n < len) continue;
+    const start = n - len;
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let i = start; i < n; i++) {
+      if (bars[i].high > hi) hi = bars[i].high;
+      if (bars[i].low < lo) lo = bars[i].low;
     }
-    if (bars[i].low < lo) lo = bars[i].low;
+    const mid = (hi + lo) / 2;
+    if (!(mid > 0) || (hi - lo) / mid > opts.flatBaseMaxRangePct) continue;
+
+    const structural = selectStructuralPivot(bars, start, n - 1);
+    if (structural === null || !(structural.price > lo)) continue;
+    const pivot = structural.price;
+
+    const resolved = resolveSetupState(bars, structural.index, pivot, opts);
+    if (resolved === null) continue;
+
+    return {
+      pattern: 'FLAT_BASE',
+      state: resolved.state,
+      pivot,
+      stop: lo,
+      rvol: resolved.rvol,
+      thesis: `Flat base ${len}d, ATR compression ${(atrShort / atrRef).toFixed(2)}`,
+      volumeDryUpRatio: null,
+      contractionDepths: [(pivot - lo) / pivot],
+    };
   }
-  const mid = (hi + lo) / 2;
-  if (!(mid > 0) || (hi - lo) / mid > opts.flatBaseMaxRangePct) return null;
 
-  const structural = selectStructuralPivot(bars, start, n - 1);
-  if (structural === null || !(structural.price > lo)) return null;
-  const pivot = structural.price;
-
-  const resolved = resolveSetupState(bars, structural.index, pivot, opts);
-  if (resolved === null) return null;
-
-  return {
-    pattern: 'FLAT_BASE',
-    state: resolved.state,
-    pivot,
-    stop: lo,
-    rvol: resolved.rvol,
-    thesis: `Flat base ${opts.flatBaseBars}d, ATR compression ${(atrShort / atrRef).toFixed(2)}`,
-    volumeDryUpRatio: null,
-    contractionDepths: [(pivot - lo) / pivot],
-  };
+  return null;
 }

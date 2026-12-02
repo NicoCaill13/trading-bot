@@ -239,7 +239,7 @@ export function detectFlatBase(
   if (atrShort === null || atrRef === null || !(atrRef > 0)) return null;
   if (atrShort / atrRef > opts.flatBaseAtrCompressionRatio) return null;
 
-  for (let len = maxLen; len >= minLen; len--) {
+  for (let len = minLen; len <= maxLen; len++) {
     if (n < len) continue;
     const start = n - len;
     let hi = -Infinity;

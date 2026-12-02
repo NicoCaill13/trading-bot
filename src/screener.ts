@@ -10,7 +10,7 @@ import { createLogger } from './logger';
 import { queryRequiredWatchlistTradingDay } from './marketCalendar';
 import { assessIndexRegime, combineRegimes } from './marketRegime';
 import { createNewsProvider } from './newsProvider';
-import { alertInfo } from './notifier';
+import { alertCritical, alertInfo } from './notifier';
 import { detectEpisodicPivot } from './patterns/episodicPivot';
 import { detectElasticBounce } from './patterns/elasticBounce';
 import { detectCupAndHandle, detectFlatBase, detectKullamagiFlag } from './patterns/continuation';
@@ -24,6 +24,7 @@ import { formatSwingAlert, formatSwingReport } from './reportFormatter';
 import { computeAdrPct, isAllowedExchange, isEtfLikeProduct, passesAdrGate } from './screenerMath';
 import { assessStrictBullishCatalyst } from './sentiment';
 import { buildTheoreticalPlan, scoreSetup } from './swingScoring';
+import { syncTradingViewStudyList, toTradingViewSymbol } from './tradingViewSync';
 import { assessTrendTemplate } from './trendTemplate';
 import {
   aggregateWeeklyBars,
@@ -191,7 +192,8 @@ function vcpOpts(): VcpOpts {
   };
 }
 
-function detectChartSetup(bars: readonly PriceBar[]): SwingSetup | null {
+function detectChartSetups(bars: readonly PriceBar[]): SwingSetup[] {
+  const cont = continuationOpts();
   const reversal = {
     swingWing: config.patterns.swingWing,
     springReclaimRvol: config.patterns.minBreakoutRvol,
@@ -202,19 +204,19 @@ function detectChartSetup(bars: readonly PriceBar[]): SwingSetup | null {
     maxAgeBars: config.patterns.reversalMaxAgeBars,
     maxExtensionPct: config.patterns.maxExtensionPct,
   };
-  return (
-    detectVcp(bars, vcpOpts()) ??
-    detectCupAndHandle(bars, continuationOpts()) ??
-    detectKullamagiFlag(bars, continuationOpts()) ??
-    detectFlatBase(bars, continuationOpts()) ??
-    detectWyckoffSpring(bars, reversal) ??
-    detectEtei(bars, reversal)
-  );
+  return [
+    detectVcp(bars, vcpOpts()),
+    detectCupAndHandle(bars, cont),
+    detectKullamagiFlag(bars, cont),
+    detectFlatBase(bars, cont),
+    detectWyckoffSpring(bars, reversal),
+    detectEtei(bars, reversal),
+  ].filter((setup): setup is SwingSetup => setup !== null);
 }
 
 function tradingViewUrl(exchange: string, symbol: string): string {
-  const venue = exchange.toUpperCase() === 'NYSE' ? 'NYSE' : 'NASDAQ';
-  return `https://www.tradingview.com/chart/?symbol=${venue}:${encodeURIComponent(symbol)}`;
+  const [venue, ticker] = toTradingViewSymbol(exchange, symbol).split(':');
+  return `https://www.tradingview.com/chart/?symbol=${venue}:${encodeURIComponent(ticker)}`;
 }
 
 async function loadAdjustedSeries(
@@ -293,7 +295,11 @@ interface Draft {
   headline: string | null;
 }
 
-function tryPublish(
+type PublishOutcome =
+  | { ok: true; draft: Draft }
+  | { ok: false; reason: 'wide_risk' | 'overhead_supply' };
+
+function evaluatePublishCandidate(
   symbol: string,
   exchange: string,
   bars: readonly PriceBar[],
@@ -301,8 +307,7 @@ function tryPublish(
   setup: SwingSetup,
   rsRating: number | null,
   adr: number,
-  funnel: FunnelStats,
-): Draft | null {
+): PublishOutcome {
   const close = bars[bars.length - 1].close;
   const plan = buildTheoreticalPlan(
     setup,
@@ -313,25 +318,32 @@ function tryPublish(
   );
   const isElastic = setup.track === 'ELASTIC_BOUNCE' || setup.pattern === 'ELASTIC_BOUNCE';
   const maxRiskAllowed = isElastic
-    ? Math.max(config.elasticBounce.baseMaxRiskPct, config.elasticBounce.adrRiskMultiple * (adr / 100))
-    : config.patterns.maxRiskPct;
+    ? Math.max(
+        config.elasticBounce.baseMaxRiskPct,
+        config.elasticBounce.adrRiskMultiple * (adr / 100),
+      )
+    : Math.min(
+        config.patterns.hardMaxRiskPct,
+        Math.max(
+          config.patterns.maxRiskPct,
+          config.patterns.trendAdrRiskMultiple * (adr / 100),
+        ),
+      );
   if (plan === null || plan.riskPct > maxRiskAllowed) {
-    funnel.rejectedWideRisk++;
-    return null;
+    return { ok: false, reason: 'wide_risk' };
   }
 
   const clearance = weekly
     ? evaluateWeeklyClearance(weekly, plan.entry, setup.stop, config.weekly.overheadBufferPct)
     : null;
-  if (
-    !isElastic &&
-    clearance !== null &&
-    !clearance.blueSky &&
-    clearance.roomToResistanceR !== null &&
-    clearance.roomToResistanceR < config.weekly.minRoomToResistanceR
-  ) {
-    funnel.rejectedOverheadSupply++;
-    return null;
+  if (!isElastic && clearance !== null && !clearance.blueSky && clearance.roomToResistanceR !== null) {
+    const minRoomR =
+      (clearance.nearestResistance?.touches ?? 0) >= 2
+        ? config.weekly.minRoomToResistanceR
+        : config.weekly.singleTouchMinRoomR;
+    if (clearance.roomToResistanceR < minRoomR) {
+      return { ok: false, reason: 'overhead_supply' };
+    }
   }
 
   const highs = bars.map(bar => bar.high);
@@ -348,48 +360,85 @@ function tryPublish(
   const template = assessTrendTemplate(bars, rsRating ?? 0, config.trendTemplate);
 
   return {
-    headline: null,
-    card: {
-      symbol,
-      exchange,
-      track: isElastic ? 'ELASTIC_BOUNCE' : 'TREND',
-      pattern: setup.pattern,
-      state: setup.state,
-      grade: scored.grade,
-      masterScore: scored.masterScore,
-      close,
-      pivot: setup.pivot,
-      stop: setup.stop,
-      riskPct: plan.riskPct,
-      entry: plan.entry,
-      target2r: plan.target2r,
-      target3r: plan.target3r,
-      referenceQty: plan.qty,
-      rsRating,
-      adrPct: adr,
-      rvol: setup.rvol,
-      distanceFromHigh52wPct: distance,
-      mm7Daily: setup.mm7Daily ?? null,
-      mm20Daily: setup.mm20Daily ?? null,
-      weeklyBollingerLower: setup.weeklyBollingerLower ?? null,
-      ema10: template?.ema10 ?? null,
-      ema20: template?.ema20 ?? null,
-      sma50: template?.sma50 ?? null,
-      weeklyStage: weekly?.stage ?? null,
-      sma10w: weekly?.sma10w ?? null,
-      sma30w: weekly?.sma30w ?? null,
-      sma40w: weekly?.sma40w ?? null,
-      weeklyMaAligned: weekly?.maAligned ?? false,
-      tightWeeksCount: weekly?.tightWeeksCount ?? 0,
-      weeklySupport: clearance?.nearestSupport?.price ?? null,
-      weeklyResistance: clearance?.nearestResistance?.price ?? null,
-      weeklyBlueSky: clearance?.blueSky ?? true,
-      roomToResistanceR: clearance?.roomToResistanceR ?? null,
-      thesis: setup.thesis,
-      catalystHeadline: null,
-      tradingViewUrl: tradingViewUrl(exchange, symbol),
+    ok: true,
+    draft: {
+      headline: null,
+      card: {
+        symbol,
+        exchange,
+        track: isElastic ? 'ELASTIC_BOUNCE' : 'TREND',
+        pattern: setup.pattern,
+        state: setup.state,
+        grade: scored.grade,
+        masterScore: scored.masterScore,
+        close,
+        pivot: setup.pivot,
+        stop: setup.stop,
+        riskPct: plan.riskPct,
+        entry: plan.entry,
+        target2r: plan.target2r,
+        target3r: plan.target3r,
+        referenceQty: plan.qty,
+        rsRating,
+        adrPct: adr,
+        rvol: setup.rvol,
+        distanceFromHigh52wPct: distance,
+        mm7Daily: setup.mm7Daily ?? null,
+        mm20Daily: setup.mm20Daily ?? null,
+        weeklyBollingerLower: setup.weeklyBollingerLower ?? null,
+        ema10: template?.ema10 ?? null,
+        ema20: template?.ema20 ?? null,
+        sma50: template?.sma50 ?? null,
+        weeklyStage: weekly?.stage ?? null,
+        sma10w: weekly?.sma10w ?? null,
+        sma30w: weekly?.sma30w ?? null,
+        sma40w: weekly?.sma40w ?? null,
+        weeklyMaAligned: weekly?.maAligned ?? false,
+        tightWeeksCount: weekly?.tightWeeksCount ?? 0,
+        weeklySupport: clearance?.nearestSupport?.price ?? null,
+        weeklyResistance: clearance?.nearestResistance?.price ?? null,
+        weeklyBlueSky: clearance?.blueSky ?? true,
+        roomToResistanceR: clearance?.roomToResistanceR ?? null,
+        thesis: setup.thesis,
+        catalystHeadline: null,
+        tradingViewUrl: tradingViewUrl(exchange, symbol),
+      },
     },
   };
+}
+
+function recordRejection(
+  reason: 'wide_risk' | 'overhead_supply',
+  funnel: FunnelStats,
+): void {
+  if (reason === 'wide_risk') funnel.rejectedWideRisk++;
+  else funnel.rejectedOverheadSupply++;
+}
+
+function tryPublish(
+  symbol: string,
+  exchange: string,
+  bars: readonly PriceBar[],
+  weekly: WeeklyAssessment | null,
+  setup: SwingSetup,
+  rsRating: number | null,
+  adr: number,
+  funnel: FunnelStats,
+): Draft | null {
+  const outcome = evaluatePublishCandidate(
+    symbol,
+    exchange,
+    bars,
+    weekly,
+    setup,
+    rsRating,
+    adr,
+  );
+  if (!outcome.ok) {
+    recordRejection(outcome.reason, funnel);
+    return null;
+  }
+  return outcome.draft;
 }
 
 async function attachCatalysts(drafts: Draft[], tradingDay: string): Promise<StudyCard[]> {
@@ -507,20 +556,30 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       funnel.templatePass++;
       if (weekly !== null && weekly.stage === 'STAGE_2') {
         funnel.weeklyTrendPass++;
-        const setup = detectChartSetup(entry.bars);
-        if (setup !== null) {
+        const setups = detectChartSetups(entry.bars);
+        if (setups.length > 0) {
           funnel.chartSetups++;
-          const draft = tryPublish(
-            entry.symbol,
-            exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
-            entry.bars,
-            weekly,
-            setup,
-            rs,
-            adr,
-            funnel,
-          );
-          if (draft !== null) drafts.push(draft);
+          const exchange = exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ';
+          let accepted: Draft | null = null;
+          let firstRejection: 'wide_risk' | 'overhead_supply' = 'wide_risk';
+          for (let idx = 0; idx < setups.length; idx++) {
+            const outcome = evaluatePublishCandidate(
+              entry.symbol,
+              exchange,
+              entry.bars,
+              weekly,
+              setups[idx],
+              rs,
+              adr,
+            );
+            if (outcome.ok) {
+              accepted = outcome.draft;
+              break;
+            }
+            if (idx === 0) firstRejection = outcome.reason;
+          }
+          if (accepted !== null) drafts.push(accepted);
+          else recordRejection(firstRejection, funnel);
         }
       }
     }
@@ -580,7 +639,8 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     b.masterScore - a.masterScore || a.symbol.localeCompare(b.symbol);
   const trendCards = resolvedCards
     .filter(card => card.track !== 'ELASTIC_BOUNCE')
-    .sort(byScore);
+    .sort(byScore)
+    .slice(0, config.patterns.maxPublished);
   const elasticCards = resolvedCards
     .filter(card => card.track === 'ELASTIC_BOUNCE')
     .sort(byScore)
@@ -628,5 +688,17 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     `wide stop ${funnel.rejectedWideRisk})`,
   );
   await alertInfo(`Radar swing ${tradingDay}`, formatSwingAlert(report));
+
+  if (config.tradingView.enabled) {
+    if (asOfTradingDay !== undefined) {
+      log.info('Skipping TradingView sync on historical replay (--date)');
+    } else {
+      const tvSummary = await syncTradingViewStudyList(report, config.tradingView);
+      if (tvSummary.error !== null) {
+        await alertCritical('TradingView sync', tvSummary.error);
+      }
+    }
+  }
+
   return report;
 }

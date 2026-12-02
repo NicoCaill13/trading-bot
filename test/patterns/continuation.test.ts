@@ -99,4 +99,26 @@ describe('detectFlatBase', () => {
     }
     assert.equal(detectFlatBase(bars, opts), null);
   });
+
+  it('prefers the tightest recent base instead of an older wide swing', () => {
+    const bars: PriceBar[] = [];
+    for (let i = 0; i < 15; i++) {
+      bars.push(bar(100, 104, 96, 200));
+    }
+    bars.push(bar(96, 97, 88, 300));
+    for (let i = 0; i < 15; i++) {
+      bars.push(bar(99.5, 100, 97.5, 100));
+    }
+    const setup = detectFlatBase(bars, {
+      ...opts,
+      flatBaseMinBars: 15,
+      flatBaseBars: 25,
+      flatBaseAtrShort: 10,
+      flatBaseAtrRef: 25,
+      flatBaseAtrCompressionRatio: 0.9,
+      flatBaseMaxRangePct: 0.15,
+    });
+    assert.ok(setup);
+    assert.equal(setup.stop, 97.5);
+  });
 });

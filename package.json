@@ -7,6 +7,7 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "scan": "tsx src/index.ts --once",
+    "tv:auth": "tsx scripts/tvAuth.ts",
     "watchdog": "tsx src/watchdog.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc -p tsconfig.scripts.json",

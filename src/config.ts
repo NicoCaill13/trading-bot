@@ -1,4 +1,4 @@
-import { parseFloatEnv, parseIntEnv, parseStringEnv, requireEnv } from './env';
+import { optionalEnv, parseFloatEnv, parseIntEnv, parseStringEnv, requireEnv } from './env';
 
 function parseFeed(envKey: string, raw: string | undefined, fallback: 'iex' | 'sip'): 'iex' | 'sip' {
   const value = (raw ?? fallback).trim().toLowerCase();
@@ -80,7 +80,8 @@ const config = {
     zoneTolerancePct: 0.02,
     tightWeekTolerancePct: 0.015,
     overheadBufferPct: 0.015,
-    minRoomToResistanceR: parseFloatEnv('SWING_MIN_ROOM_TO_RESISTANCE_R', 2.0),
+    minRoomToResistanceR: parseFloatEnv('SWING_MIN_ROOM_TO_RESISTANCE_R', 1.4),
+    singleTouchMinRoomR: parseFloatEnv('SWING_SINGLE_TOUCH_MIN_ROOM_R', 1.1),
   },
 
   trendTemplate: {
@@ -104,18 +105,21 @@ const config = {
 
   patterns: {
     swingWing: 2,
-    maxDistanceBelowPct: 0.05,
+    maxDistanceBelowPct: 0.06,
     maxExtensionPct: 0.05,
     minBreakoutRvol: 1.5,
     rvolAvgDays: 14,
-    maxRiskPct: 0.08,
+    maxRiskPct: 0.09,
+    hardMaxRiskPct: 0.11,
+    trendAdrRiskMultiple: 1.8,
+    maxPublished: parseIntEnv('SWING_TREND_MAX_CARDS', 12),
     vcpMinBaseBars: 15,
     vcpMaxBaseBars: 130,
     vcpMinContractions: 2,
     vcpMaxContractions: 5,
-    vcpContractionRatio: 0.80,
-    vcpMaxLastContraction: 0.10,
-    vcpDryUpRatio: 0.70,
+    vcpContractionRatio: 0.85,
+    vcpMaxLastContraction: 0.12,
+    vcpDryUpRatio: 0.75,
     cupMinBars: 35,
     cupMaxBars: 325,
     cupMinDepthPct: 0.12,
@@ -133,33 +137,33 @@ const config = {
     flatBaseBars: 25,
     flatBaseAtrShort: 10,
     flatBaseAtrRef: 30,
-    flatBaseAtrCompressionRatio: 0.85,
+    flatBaseAtrCompressionRatio: 0.90,
     flatBaseMaxRangePct: 0.12,
     springMinDepthPct: 0.008,
     reversalMaxAgeBars: 2,
   },
 
   elasticBounce: {
-    minPrice: parseFloatEnv('ELASTIC_MIN_PRICE', 15),
-    minDollarVolume: parseFloatEnv('ELASTIC_MIN_DOLLAR_VOLUME', 100_000_000),
-    minAdrPct: parseFloatEnv('ELASTIC_MIN_ADR_PCT', 6.0),
+    minPrice: parseFloatEnv('ELASTIC_MIN_PRICE', 12),
+    minDollarVolume: parseFloatEnv('ELASTIC_MIN_DOLLAR_VOLUME', 40_000_000),
+    minAdrPct: parseFloatEnv('ELASTIC_MIN_ADR_PCT', 4.5),
     weeklyBbPeriod: 20,
     weeklyBbStdDev: 2,
     weeklyMmPeriod: 7,
-    weeklyLowerTouchTolerancePct: 0.015,
+    weeklyLowerTouchTolerancePct: 0.03,
     dailyMmFastPeriod: 7,
     dailyMmTargetPeriod: 20,
-    maxDistanceBelowMm7Pct: 0.06,
-    maxExtensionAboveMm7Pct: 0.035,
-    mm7DecelerationRatio: 0.85,
-    mm7FlatSlopeMaxPct: 0.012,
-    minUpsideToMm20Pct: 0.09,
-    minCloseLocation: 0.65,
-    minRecentRvol: 0.90,
+    maxDistanceBelowMm7Pct: 0.07,
+    maxExtensionAboveMm7Pct: 0.075,
+    mm7DecelerationRatio: 0.95,
+    mm7FlatSlopeMaxPct: 0.018,
+    minUpsideToMm20Pct: 0.075,
+    minCloseLocation: 0.55,
+    minRecentRvol: 0.80,
     rvolAvgDays: 14,
-    baseMaxRiskPct: 0.10,
-    adrRiskMultiple: 1.5,
-    minRewardToRisk: 1.5,
+    baseMaxRiskPct: 0.11,
+    adrRiskMultiple: 1.6,
+    minRewardToRisk: 1.3,
     maxPublished: parseIntEnv('ELASTIC_MAX_CARDS', 8),
   },
 
@@ -208,6 +212,19 @@ const config = {
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? null,
     telegramChatId: process.env.TELEGRAM_CHAT_ID ?? null,
   },
+
+  tradingView: {
+    enabled: process.env.TV_SYNC_ENABLED === 'true',
+    mcpUrl: parseStringEnv('TV_MCP_URL', 'https://mcp.tradingview.com/mcp'),
+    oauthIssuer: parseStringEnv('TV_OAUTH_ISSUER', 'https://www.tradingview.com'),
+    trendWatchlistId: optionalEnv('TV_TREND_WATCHLIST_ID') ?? optionalEnv('TV_WATCHLIST_ID'),
+    tradingWatchlistId: optionalEnv('TV_TRADING_WATCHLIST_ID'),
+    pineScriptId: optionalEnv('TV_PINE_SCRIPT_ID'),
+    oauthPath: parseStringEnv('TV_OAUTH_PATH', './data/tv-oauth.json'),
+    statePath: parseStringEnv('TV_STATE_PATH', './data/tv-state.json'),
+    clearWhenEmpty: process.env.TV_CLEAR_ON_EMPTY !== 'false',
+    requestTimeoutMs: parseIntEnv('TV_REQUEST_TIMEOUT_MS', 20_000),
+  },
 };
 
 (function validateConfig(): void {
@@ -239,6 +256,21 @@ const config = {
     throw new Error(
       `[SYSTEM] SENTIMENT_LOOKBACK_HOURS out of bounds (1–168): ${config.sentiment.lookbackHours}`,
     );
+  }
+  if (config.tradingView.enabled) {
+    if (
+      (!config.tradingView.trendWatchlistId && !config.tradingView.tradingWatchlistId) ||
+      !config.tradingView.pineScriptId
+    ) {
+      throw new Error(
+        '[SYSTEM] TV_TREND_WATCHLIST_ID (or TV_TRADING_WATCHLIST_ID) and TV_PINE_SCRIPT_ID are required when TV_SYNC_ENABLED=true',
+      );
+    }
+    if (config.tradingView.requestTimeoutMs < 1000) {
+      throw new Error(
+        `[SYSTEM] TV_REQUEST_TIMEOUT_MS must be >= 1000: ${config.tradingView.requestTimeoutMs}`,
+      );
+    }
   }
 })();
 

@@ -10,9 +10,9 @@ Architecture bi-moteur sur les actions ordinaires NYSE et NASDAQ (hors ETF) :
 
 **Piste 1 — Leaders en Tendance (Phase 2 / Momentum).** Univers prix ≥ 10 $, dollar volume moyen 20 séances ≥ 20 M$, ADR 14 jours > 3 %. Le Trend Template Daily de Minervini doit passer (prix et empilement SMA50 / SMA150 / SMA200, SMA200 haussière, à plus de 30 % du plus bas 52 semaines, à moins de 25 % du plus haut, force relative ≥ 70), **confirmé en Weekly par une vraie Phase 2 de Weinstein** (`Close > SMA30W` avec `SMA30W` haussière). Ensuite une seule figure, dans cet ordre : VCP, tasse avec anse, drapeau de Kullamägi, base plate (15–25 séances), spring de Wyckoff (creux ≥ 0,8 % sous support), épaule-tête-épaule inversée, ou **episodic pivot** (gap ≥ 10 %, RVOL 50j ≥ 3, catalyseur presse haussier).
 
-**Piste 2 — Rebonds Élastiques (Bollinger Weekly + MM7 Daily).** Conçue pour capter les rachats de shorts violents (2 à 6 séances) en particulier lorsque le marché corrige : grosses valeurs ultra-liquides (prix ≥ 15 $, dollar volume ≥ 100 M$/j, ADR ≥ 6 %), mèche Weekly qui touche ou perce la **Bollinger basse 20 semaines (2σ)** sous la `MM7 Weekly`, freinage / aplatissement de la `MM7 Daily` avec bougie acheteuse de reprise et potentiel d'au moins `1,5R` vers l'aimant de la **MM20 Daily** (Objectif 1).
+**Piste 2 — Rebonds Élastiques (Bollinger Weekly + MM7 Daily).** Conçue pour capter les rachats de shorts rapides (2 à 6 séances) en particulier lorsque le marché corrige : valeurs liquides et volatiles (prix ≥ 12 $, dollar volume ≥ 40 M$/j, ADR ≥ 4,5 %), mèche Weekly qui teste ou perce la **Bollinger basse 20 semaines (2σ)** sous la `MM7 Weekly`, freinage / aplatissement de la `MM7 Daily` avec bougie acheteuse de reprise et potentiel d'au moins `1,3R` vers l'aimant de la **MM20 Daily** (Objectif 1).
 
-**Supports & Résistances Weekly ("Overhead Supply").** Les bougies hebdomadaires sont reconstruites depuis les barres daily ajustées des splits (`SMA10W`, `SMA30W`, `SMA40W`, *3-Weeks Tight*, zones de pivots S/R sur 52 semaines). Tout setup qui bute sur une résistance Weekly à moins de `2R` au-dessus de l'entrée est écarté (`rejectedOverheadSupply`) ; l'absence de plafond hebdomadaire est signalée en **Voie libre (Blue Sky)**. Un stop structurel plus large que 8 % écarte également la fiche. La taille affichée est indicative : capital de référence × risque / (entrée − stop), plafonnée en notionnel. Le régime de SPY et QQQ (moyennes 50 et 200, jours de distribution) est écrit en tête du rapport et ne bloque pas la liste : en correction les fiches restent là, marquées « observation ».
+**Supports & Résistances Weekly ("Overhead Supply").** Les bougies hebdomadaires sont reconstruites depuis les barres daily ajustées des splits (`SMA10W`, `SMA30W`, `SMA40W`, *3-Weeks Tight*, zones de pivots S/R sur 52 semaines). Tout setup qui bute sur un plafond Weekly multi-touches à moins de `1,4R` au-dessus de l'entrée (`1,1R` sur simple sommet isolé) est écarté (`rejectedOverheadSupply`) ; l'absence de plafond hebdomadaire est signalée en **Voie libre (Blue Sky)**. Un stop structurel supérieur à `max(9 %, 1,8 × ADR)` (plafonné à 11 %) écarte également la fiche. La taille affichée est indicative : capital de référence × risque / (entrée − stop), plafonnée en notionnel. Le régime de SPY et QQQ (moyennes 50 et 200, jours de distribution) est écrit en tête du rapport et ne bloque pas la liste : en correction les fiches restent là, marquées « observation ».
 
 ## Lancer
 
@@ -31,6 +31,16 @@ Sorties :
 - `data/watchlist.json` (même contenu, pour le watchdog)
 
 Chaque fiche a un lien TradingView, le pivot, le stop, le risque, les objectifs 2R et 3R, la force relative et, pour un episodic pivot, le titre de presse.
+
+### Synchronisation TradingView (optionnelle)
+
+Le radar peut pousser automatiquement les valeurs retenues dans une watchlist personnalisée TradingView et mettre à jour un indicateur Pine v6 (`Niveaux Bot IA`) qui trace entrées, supports, résistances, stops et objectifs en 0 à 3 appels MCP par jour :
+
+```bash
+npm run tv:auth
+```
+
+Cela ouvre l'autorisation OAuth 2.1 dans le navigateur et crée `./data/tv-oauth.json` (`0600`). Sur un serveur distant sans navigateur, copiez `./data/tv-oauth.json` puis activez `TV_SYNC_ENABLED=true`, `TV_TREND_WATCHLIST_ID` (liste `Trending IA`), `TV_TRADING_WATCHLIST_ID` (liste `Trading IA`) et `TV_PINE_SCRIPT_ID` dans `.env`.
 
 ## Vérifier
 

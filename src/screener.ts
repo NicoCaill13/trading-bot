@@ -24,7 +24,7 @@ import { formatSwingAlert, formatSwingReport } from './reportFormatter';
 import { computeAdrPct, isAllowedExchange, isEtfLikeProduct, passesAdrGate } from './screenerMath';
 import { assessStrictBullishCatalyst } from './sentiment';
 import { buildTheoreticalPlan, scoreSetup } from './swingScoring';
-import { syncTradingViewStudyList, toTradingViewSymbol } from './tradingViewSync';
+import { syncTradingViewStudyList, toTradingViewSymbol, reviewPublishedCards } from './tradingViewSync';
 import { assessTrendTemplate } from './trendTemplate';
 import {
   aggregateWeeklyBars,
@@ -673,11 +673,31 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     .filter(card => card.track === 'ELASTIC_BOUNCE')
     .sort(byScore)
     .slice(0, config.elasticBounce.maxPublished);
-  const cards = [...trendCards, ...elasticCards];
+  const selected = [...trendCards, ...elasticCards];
+  let cards = selected;
+  const quoteRejections: string[] = [];
+  if (config.tradingView.enabled && asOfTradingDay === undefined && selected.length > 0) {
+    const review = await reviewPublishedCards(
+      selected,
+      config.tradingView,
+      config.patterns.maxExtensionPct,
+    );
+    if (review.error !== null) {
+      log.warn(`Quote gate skipped: ${review.error}`);
+    } else {
+      cards = review.cards;
+      for (const item of review.rejected) {
+        log.info(`Quote gate rejected ${item.symbol}: ${item.reason}`);
+        quoteRejections.push(`${item.symbol}: ${item.reason}`);
+      }
+    }
+  }
 
   funnel.published = cards.length;
   funnel.episodicPass = cards.filter(card => card.pattern === 'EPISODIC_PIVOT').length;
-  funnel.elasticPass = elasticCards.length;
+  funnel.elasticPass = cards.filter(card => card.track === 'ELASTIC_BOUNCE').length;
+  const trendCount = cards.filter(card => card.track !== 'ELASTIC_BOUNCE').length;
+  const elasticCount = cards.length - trendCount;
 
   const spy = series.get('SPY');
   let benchmarkReturn: number | null = null;
@@ -710,12 +730,15 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
 
   log.info(
     `Scan ${tradingDay}: published ${cards.length} ` +
-    `(trend ${trendCards.length}, elastic ${elasticCards.length}/${funnel.elasticCandidates ?? 0}, ` +
+    `(trend ${trendCount}, elastic ${elasticCount}/${funnel.elasticCandidates ?? 0}, ` +
     `template ${funnel.templatePass}, weekly Stage 2 ${funnel.weeklyTrendPass}, ` +
     `episodic ${funnel.episodicPass}, overhead supply ${funnel.rejectedOverheadSupply}, ` +
     `wide stop ${funnel.rejectedWideRisk})`,
   );
-  await alertInfo(`Radar swing ${tradingDay}`, formatSwingAlert(report));
+  const alertBody = quoteRejections.length === 0
+    ? formatSwingAlert(report)
+    : `${formatSwingAlert(report)}\nÉcartés par le cours: ${quoteRejections.join(' | ')}`;
+  await alertInfo(`Radar swing ${tradingDay}`, alertBody);
 
   if (config.tradingView.enabled) {
     if (asOfTradingDay !== undefined) {

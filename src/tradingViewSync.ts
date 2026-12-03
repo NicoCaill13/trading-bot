@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson, writeJsonAtomic } from './jsonStore';
 import { createLogger } from './logger';
+import { judgeCardQuote, parseSymbolQuoteBatch, type QuoteRejection } from './quoteGate';
 import type { Logger, StudyCard, SwingStudyReport } from './types';
 import { toErrorMessage } from './utils';
 
@@ -45,6 +46,11 @@ export interface TradingViewWatchlistBucketState {
   symbols: string[];
 }
 
+export interface PublishedStop {
+  symbol: string;
+  stop: number;
+}
+
 export interface TradingViewSyncState {
   trend: TradingViewWatchlistBucketState | null;
   trading: TradingViewWatchlistBucketState | null;
@@ -52,6 +58,7 @@ export interface TradingViewSyncState {
   pineHash: string;
   lastSyncedTradingDay: string;
   updatedAt: string;
+  publishedStops: PublishedStop[];
 }
 
 export interface WatchlistDiffPlan {
@@ -492,7 +499,21 @@ function parseSyncState(raw: unknown): TradingViewSyncState | null {
     lastSyncedTradingDay:
       typeof raw.lastSyncedTradingDay === 'string' ? raw.lastSyncedTradingDay : '',
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    publishedStops: parsePublishedStops(raw.publishedStops),
   };
+}
+
+function parsePublishedStops(raw: unknown): PublishedStop[] {
+  if (!Array.isArray(raw)) return [];
+  const stops: PublishedStop[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.symbol !== 'string' || typeof item.stop !== 'number') {
+      continue;
+    }
+    if (!Number.isFinite(item.stop)) continue;
+    stops.push({ symbol: item.symbol, stop: item.stop });
+  }
+  return stops;
 }
 
 async function fetchWithTimeout(
@@ -1030,6 +1051,10 @@ export async function syncTradingViewStudyList(
       pineHash: currentPineHash,
       lastSyncedTradingDay: report.tradingDay,
       updatedAt: new Date(nowMs()).toISOString(),
+      publishedStops: report.cards.map(card => ({
+        symbol: toTradingViewSymbol(card.exchange, card.symbol),
+        stop: card.stop,
+      })),
     };
   };
 
@@ -1162,5 +1187,86 @@ export async function syncTradingViewStudyList(
       skippedUnchanged: false,
       error,
     };
+  }
+}
+
+const QUOTE_COLUMNS = ['close', 'low', 'premarket_close'];
+
+/**
+ * One MCP batch on the cards about to be published. A quote that is already
+ * through the stop, or through the stop stored at the previous sync, drops
+ * the card. A failed call keeps every card.
+ */
+export async function reviewPublishedCards(
+  cards: readonly StudyCard[],
+  cfg: TradingViewSyncConfig,
+  maxExtensionPct: number,
+  deps: TradingViewSyncDeps = {},
+): Promise<{ cards: StudyCard[]; rejected: QuoteRejection[]; error: string | null }> {
+  const keptAll = cards.slice();
+  if (!cfg.enabled || cards.length === 0) {
+    return { cards: keptAll, rejected: [], error: null };
+  }
+
+  const log = deps.log ?? defaultLog;
+  const fetchFn: FetchLike = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
+  const nowMs = deps.nowMs ?? Date.now;
+
+  try {
+    const previous = parseSyncState(await readJson(cfg.statePath));
+    const previousStops = new Map(
+      (previous?.publishedStops ?? []).map(item => [item.symbol, item.stop]),
+    );
+
+    const rawCreds = await readJson(cfg.oauthPath);
+    let creds = parseOAuthCredentials(rawCreds);
+    if (creds === null) {
+      throw new Error(
+        `Missing or invalid OAuth file at ${cfg.oauthPath} — run "npm run tv:auth" first`,
+      );
+    }
+    if (nowMs() + TOKEN_EXPIRY_BUFFER_MS >= creds.expiresAtMs) {
+      creds = await refreshOAuthCredentials(
+        creds,
+        cfg.oauthPath,
+        fetchFn,
+        nowMs,
+        cfg.requestTimeoutMs,
+      );
+    }
+
+    const session = new McpStreamableHttpSession(
+      cfg.mcpUrl,
+      creds,
+      cfg.oauthPath,
+      fetchFn,
+      nowMs,
+      cfg.requestTimeoutMs,
+      log,
+    );
+    const text = await session.callTool('mcp-tv-get-symbol-data-batch', {
+      symbols: cards.map(card => toTradingViewSymbol(card.exchange, card.symbol)),
+      columns: QUOTE_COLUMNS,
+    });
+    const quotes = parseSymbolQuoteBatch(text);
+
+    const kept: StudyCard[] = [];
+    const rejected: QuoteRejection[] = [];
+    for (const card of cards) {
+      const symbol = toTradingViewSymbol(card.exchange, card.symbol);
+      const reason = judgeCardQuote(
+        card,
+        quotes.get(symbol),
+        previousStops.get(symbol) ?? null,
+        maxExtensionPct,
+      );
+      if (reason === null) kept.push(card);
+      else rejected.push({ symbol: card.symbol, reason });
+    }
+    return { cards: kept, rejected, error: null };
+  } catch (err) {
+    const error = toErrorMessage(err);
+    log.warn(`Quote gate skipped: ${error}`);
+    return { cards: keptAll, rejected: [], error };
   }
 }

@@ -75,11 +75,11 @@ export async function fetchDailyBars(
   end: Date,
   feed: DataFeed,
   adjustment: 'raw' | 'split' = 'raw',
-): Promise<Map<string, DailyBar[]>> {
-  const merged = new Map<string, DailyBar[]>();
-
+  onSymbol: (symbol: string, bars: DailyBar[]) => void | Promise<void>,
+): Promise<void> {
   for (let i = 0; i < symbols.length; i += SYMBOL_BATCH_SIZE) {
     const batch = symbols.slice(i, i + SYMBOL_BATCH_SIZE);
+    const merged = new Map<string, DailyBar[]>();
     let pageToken: string | null = null;
 
     do {
@@ -102,14 +102,16 @@ export async function fetchDailyBars(
       for (const [symbol, list] of Object.entries(bars)) {
         const existing = merged.get(symbol);
         if (existing) existing.push(...list);
-        else merged.set(symbol, [...list]);
+        else merged.set(symbol, list);
       }
 
       pageToken = (body['next_page_token'] as string | null) ?? null;
     } while (pageToken);
-  }
 
-  return merged;
+    for (const [symbol, list] of merged) {
+      await onSymbol(symbol, list);
+    }
+  }
 }
 
 /**

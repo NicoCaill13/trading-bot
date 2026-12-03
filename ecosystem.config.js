@@ -13,7 +13,7 @@ const common = {
   min_uptime: '10s',
   max_restarts: 40,
   restart_delay: 10000,
-  env: { NODE_ENV: 'production' },
+  env: { NODE_ENV: 'production', NODE_OPTIONS: '--max-old-space-size=1600' },
   merge_logs: true,
   log_date_format: 'YYYY-MM-DD HH:mm:ss',
 };
@@ -25,7 +25,7 @@ module.exports = {
       name: 'trading-bot',
       script: path.join(__dirname, 'src/index.ts'),
       min_uptime: '30s',
-      max_memory_restart: '400M',
+      max_memory_restart: '2200M',
       out_file: './logs/pm2-out.log',
       error_file: './logs/pm2-error.log',
       kill_timeout: 20000,

@@ -635,12 +635,64 @@ export function parseMcpHttpBody(
   throw new Error(`No JSON-RPC response matched request id=${expectedId}`);
 }
 
+const TRADINGVIEW_SYMBOL = /^[A-Z][A-Z0-9]*:[A-Z0-9][A-Z0-9./-]*$/;
+
+function readSymbol(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const symbol = value.trim().toUpperCase();
+    return TRADINGVIEW_SYMBOL.test(symbol) ? symbol : null;
+  }
+  if (!isRecord(value)) return null;
+  for (const key of ['symbol', 'pro_symbol', 'name', 'ticker']) {
+    const symbol = readSymbol(value[key]);
+    if (symbol !== null) return symbol;
+  }
+  return null;
+}
+
+/**
+ * Symbols currently stored on a custom watchlist.
+ * A missing or unreadable list throws: an empty parse must never be treated as
+ * "the list is empty", or the next diff would delete every ticker.
+ */
+export function parseWatchlistSymbols(toolText: string): string[] {
+  const withoutNote = toolText.split(/\r?\nNote:/)[0].trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(withoutNote) as unknown;
+  } catch {
+    throw new Error('Watchlist response is not JSON — refusing to treat the list as empty');
+  }
+  if (!isRecord(parsed)) {
+    throw new Error('Watchlist response is not an object — refusing to treat the list as empty');
+  }
+  const rawList = parsed.symbols ?? parsed.companies ?? parsed.items;
+  if (!Array.isArray(rawList)) {
+    throw new Error('Watchlist response has no symbols array — refusing to clear the list');
+  }
+
+  const symbols: string[] = [];
+  const seen = new Set<string>();
+  for (const item of rawList) {
+    const symbol = readSymbol(item);
+    if (symbol === null || seen.has(symbol)) continue;
+    seen.add(symbol);
+    symbols.push(symbol);
+  }
+  if (symbols.length === 0 && rawList.length > 0) {
+    throw new Error(
+      'Watchlist symbols were not EXCHANGE:TICKER — refusing to clear the list',
+    );
+  }
+  return symbols;
+}
+
 function assertToolResultSucceeded(
   toolName: string,
   rawResult: unknown,
   log: Logger,
-): void {
-  if (!isRecord(rawResult)) return;
+): string {
+  if (!isRecord(rawResult)) return '';
   const toolResult = rawResult as McpCallToolResult;
 
   const textBlocks: string[] = [];
@@ -700,6 +752,8 @@ function assertToolResultSucceeded(
       }
     }
   }
+
+  return combinedText;
 }
 
 class McpStreamableHttpSession {
@@ -805,7 +859,7 @@ class McpStreamableHttpSession {
     this.initialized = true;
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<void> {
+  async callTool(name: string, args: Record<string, unknown>): Promise<string> {
     await this.ensureInitialized();
     const id = this.nextId++;
     const res = await this.sendWithAuthRetry({
@@ -830,21 +884,25 @@ class McpStreamableHttpSession {
       throw new Error(`MCP tool ${name} RPC error: ${rpc.error.message ?? 'unknown'}`);
     }
 
-    assertToolResultSucceeded(name, rpc.result, this.log);
+    return assertToolResultSucceeded(name, rpc.result, this.log);
   }
 }
 
 interface BucketWorkItem {
   key: 'trend' | 'trading';
   watchlistId: string;
+  desired: string[];
   diff: WatchlistDiffPlan;
   currentSymbols: string[];
 }
 
 /**
  * Synchronizes the published study report to TradingView (dual custom watchlists
- * `Trending IA` + `Trading IA` and single Pine v6 overlay script) while minimizing
- * daily MCP tool calls.
+ * `Trending IA` + `Trading IA` and single Pine v6 overlay script).
+ *
+ * Each run reads the live lists (one call per list). Symbols present on TradingView
+ * but absent from today's cards are removed, so the lists stay aligned with the
+ * Pine table. The local state file only remembers the last pine hash.
  *
  * Never throws: any OAuth, network, or quota error is captured in `summary.error`
  * so the primary Alpaca scan and notifications remain unaffected.
@@ -902,62 +960,44 @@ export async function syncTradingViewStudyList(
     cfg.tradingWatchlistId !== null &&
     cfg.trendWatchlistId !== cfg.tradingWatchlistId;
 
+  const emptyDiff = (): WatchlistDiffPlan => ({ toRemove: [], toAdd: [], nextSymbols: [] });
   const buckets: BucketWorkItem[] = [];
   if (splitLists && cfg.trendWatchlistId !== null && cfg.tradingWatchlistId !== null) {
-    const prevTrend =
-      prevState?.trend?.watchlistId === cfg.trendWatchlistId
-        ? prevState.trend.symbols
-        : [];
-    const prevTrading =
-      prevState?.trading?.watchlistId === cfg.tradingWatchlistId
-        ? prevState.trading.symbols
-        : [];
-    const trendDesired = report.cards
-      .filter(card => !isTradingBucketCard(card))
-      .map(card => toTradingViewSymbol(card.exchange, card.symbol));
-    const tradingDesired = report.cards
-      .filter(card => isTradingBucketCard(card))
-      .map(card => toTradingViewSymbol(card.exchange, card.symbol));
-
     buckets.push({
       key: 'trend',
       watchlistId: cfg.trendWatchlistId,
-      diff: planWatchlistDiff(prevTrend, trendDesired, cfg.clearWhenEmpty),
-      currentSymbols: [...prevTrend],
+      desired: report.cards
+        .filter(card => !isTradingBucketCard(card))
+        .map(card => toTradingViewSymbol(card.exchange, card.symbol)),
+      diff: emptyDiff(),
+      currentSymbols: [],
     });
     buckets.push({
       key: 'trading',
       watchlistId: cfg.tradingWatchlistId,
-      diff: planWatchlistDiff(prevTrading, tradingDesired, cfg.clearWhenEmpty),
-      currentSymbols: [...prevTrading],
+      desired: report.cards
+        .filter(card => isTradingBucketCard(card))
+        .map(card => toTradingViewSymbol(card.exchange, card.symbol)),
+      diff: emptyDiff(),
+      currentSymbols: [],
     });
   } else if (cfg.trendWatchlistId !== null) {
-    const prevTrend =
-      prevState?.trend?.watchlistId === cfg.trendWatchlistId
-        ? prevState.trend.symbols
-        : [];
-    const allDesired = report.cards.map(card =>
-      toTradingViewSymbol(card.exchange, card.symbol),
-    );
     buckets.push({
       key: 'trend',
       watchlistId: cfg.trendWatchlistId,
-      diff: planWatchlistDiff(prevTrend, allDesired, cfg.clearWhenEmpty),
-      currentSymbols: [...prevTrend],
+      desired: report.cards.map(card => toTradingViewSymbol(card.exchange, card.symbol)),
+      diff: emptyDiff(),
+      currentSymbols: [],
     });
   } else if (cfg.tradingWatchlistId !== null) {
-    const prevTrading =
-      prevState?.trading?.watchlistId === cfg.tradingWatchlistId
-        ? prevState.trading.symbols
-        : [];
-    const tradingDesired = report.cards
-      .filter(card => isTradingBucketCard(card))
-      .map(card => toTradingViewSymbol(card.exchange, card.symbol));
     buckets.push({
       key: 'trading',
       watchlistId: cfg.tradingWatchlistId,
-      diff: planWatchlistDiff(prevTrading, tradingDesired, cfg.clearWhenEmpty),
-      currentSymbols: [...prevTrading],
+      desired: report.cards
+        .filter(card => isTradingBucketCard(card))
+        .map(card => toTradingViewSymbol(card.exchange, card.symbol)),
+      diff: emptyDiff(),
+      currentSymbols: [],
     });
   }
 
@@ -966,25 +1006,6 @@ export async function syncTradingViewStudyList(
   const shouldUpdatePine =
     nextPineHash !== prevPineHash &&
     (report.cards.length > 0 || (cfg.clearWhenEmpty && prevPineHash !== ''));
-
-  const anyWatchlistWork = buckets.some(
-    b => b.diff.toRemove.length > 0 || b.diff.toAdd.length > 0,
-  );
-
-  if (!anyWatchlistWork && !shouldUpdatePine) {
-    log.info(
-      `TradingView already in sync for ${report.tradingDay} (0 MCP tool calls used)`,
-    );
-    return {
-      attempted: true,
-      toolCallsUsed: 0,
-      addedSymbols: [],
-      removedSymbols: [],
-      pineUpdated: false,
-      skippedUnchanged: true,
-      error: null,
-    };
-  }
 
   let currentPineHash = prevPineHash;
   const buildStateSnapshot = (useFinalTargets: boolean): TradingViewSyncState => {
@@ -1041,6 +1062,36 @@ export async function syncTradingViewStudyList(
       cfg.requestTimeoutMs,
       log,
     );
+
+    for (const bucket of buckets) {
+      const listed = await session.callTool('mcp-watchlist-get-watchlist', {
+        watchlist_id: bucket.watchlistId,
+      });
+      toolCallsUsed++;
+      const liveSymbols = parseWatchlistSymbols(listed);
+      bucket.currentSymbols = liveSymbols;
+      bucket.diff = planWatchlistDiff(liveSymbols, bucket.desired, cfg.clearWhenEmpty);
+    }
+
+    const anyWatchlistWork = buckets.some(
+      b => b.diff.toRemove.length > 0 || b.diff.toAdd.length > 0,
+    );
+    if (!anyWatchlistWork && !shouldUpdatePine) {
+      await writeJsonAtomic(cfg.statePath, buildStateSnapshot(true), { pretty: true });
+      log.info(
+        `TradingView already in sync for ${report.tradingDay} ` +
+        `(${toolCallsUsed} MCP read(s), no list or script change)`,
+      );
+      return {
+        attempted: true,
+        toolCallsUsed,
+        addedSymbols,
+        removedSymbols,
+        pineUpdated: false,
+        skippedUnchanged: true,
+        error: null,
+      };
+    }
 
     for (const bucket of buckets) {
       if (bucket.diff.toRemove.length > 0) {

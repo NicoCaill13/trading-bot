@@ -125,11 +125,6 @@ function barSessionDay(timestamp: string): string {
   return estCalendarDayKey(toESTDate(new Date(timestamp)));
 }
 
-function endsOn(bars: readonly AlpacaBar[], tradingDay: string): boolean {
-  const last = bars[bars.length - 1];
-  return last !== undefined && barSessionDay(last.Timestamp) === tradingDay;
-}
-
 function averageDollarVolume(bars: readonly PriceBar[], days: number): number | null {
   if (bars.length < days) return null;
   const slice = bars.slice(-days);
@@ -219,22 +214,55 @@ function tradingViewUrl(exchange: string, symbol: string): string {
   return `https://www.tradingview.com/chart/?symbol=${venue}:${encodeURIComponent(ticker)}`;
 }
 
+interface KeptBars {
+  price: PriceBar[];
+  dated: DatedDailyBar[];
+}
+
+function passesLiquidityGate(kept: KeptBars, tradingDay: string): boolean {
+  const last = kept.dated[kept.dated.length - 1];
+  if (last === undefined || last.day !== tradingDay) return false;
+  if (!(kept.price[kept.price.length - 1].close >= config.universe.minClosePrice)) return false;
+  const dollarVolume = averageDollarVolume(kept.price, config.universe.dollarVolumeDays);
+  return dollarVolume !== null && dollarVolume >= config.universe.minDollarVolume;
+}
+
+function toKeptBars(bars: readonly AlpacaBar[]): KeptBars {
+  return { price: toPriceBars(bars), dated: toDatedDailyBars(bars) };
+}
+
 async function loadAdjustedSeries(
   symbols: readonly string[],
   tradingDay: string,
   startDay: string,
   splits: SplitIndex,
-): Promise<Map<string, AlpacaBar[]>> {
-  const out = new Map<string, AlpacaBar[]>();
+): Promise<Map<string, KeptBars>> {
+  const benchmarks = new Set(config.universe.benchmarks);
+  const out = new Map<string, KeptBars>();
   const missing: string[] = [];
 
+  const remember = (symbol: string, bars: AlpacaBar[]): void => {
+    if (bars.length === 0) return;
+    const kept = toKeptBars(bars);
+    if (!benchmarks.has(symbol) && !passesLiquidityGate(kept, tradingDay)) return;
+    out.set(symbol, kept);
+  };
+
+  let seen = 0;
   for (const symbol of symbols) {
     const cached = await readEodBars(tradingDay, symbol, startDay, splits.mode);
-    if (cached !== null && cached.length > 0) out.set(symbol, cached);
+    if (cached !== null && cached.length > 0) remember(symbol, cached);
     else missing.push(symbol);
+    seen++;
+    if (seen % 2000 === 0) {
+      log.info(`Cache scan ${seen}/${symbols.length}, kept ${out.size}`);
+    }
   }
 
-  if (missing.length === 0) return out;
+  if (missing.length === 0) {
+    log.info(`Kept ${out.size} liquid series in memory`);
+    return out;
+  }
 
   const start = nyWallTimeToUtc(parseNyDay(startDay), 0, 0);
   const end = clampQueryEnd(
@@ -243,32 +271,30 @@ async function loadAdjustedSeries(
     config.alpaca.sipDelayMs,
   );
   log.info(`Fetching ${missing.length} daily series (${startDay} → ${tradingDay})`);
-  const raw = await fetchDailyBars(
+  await fetchDailyBars(
     missing,
     start,
     end,
     config.alpaca.dataFeed,
     splits.mode === 'own' ? 'raw' : 'split',
+    async (symbol, series) => {
+      const alpacaBars = series
+        .map(bar => toAlpacaBar(symbol, bar))
+        .filter(bar => {
+          const day = barSessionDay(bar.Timestamp);
+          return day >= startDay && day <= tradingDay;
+        })
+        .sort((a, b) => a.Timestamp.localeCompare(b.Timestamp));
+      const adjusted = splits.mode === 'own'
+        ? applySplits(alpacaBars, splits.getSplits(symbol))
+        : alpacaBars;
+      if (adjusted.length === 0) return;
+      await writeEodBars(tradingDay, symbol, startDay, splits.mode, adjusted);
+      remember(symbol, adjusted);
+    },
   );
 
-  for (const symbol of missing) {
-    const series = raw.get(symbol) ?? [];
-    const alpacaBars = series
-      .map(bar => toAlpacaBar(symbol, bar))
-      .filter(bar => {
-        const day = barSessionDay(bar.Timestamp);
-        return day >= startDay && day <= tradingDay;
-      })
-      .sort((a, b) => a.Timestamp.localeCompare(b.Timestamp));
-    const adjusted = splits.mode === 'own'
-      ? applySplits(alpacaBars, splits.getSplits(symbol))
-      : alpacaBars;
-    if (adjusted.length > 0) {
-      await writeEodBars(tradingDay, symbol, startDay, splits.mode, adjusted);
-      out.set(symbol, adjusted);
-    }
-  }
-
+  log.info(`Kept ${out.size} liquid series in memory`);
   return out;
 }
 
@@ -494,16 +520,16 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
 
   const regimes = config.universe.benchmarks
     .map(symbol => {
-      const bars = series.get(symbol);
-      if (bars === undefined) return null;
-      const dailyRegime = assessIndexRegime(symbol, toPriceBars(bars), {
+      const kept = series.get(symbol);
+      if (kept === undefined) return null;
+      const dailyRegime = assessIndexRegime(symbol, kept.price, {
         ...config.regime,
         sma50Period: config.trendTemplate.sma50Period,
         sma200Period: config.trendTemplate.sma200Period,
         sma50SlopeBars: config.trendTemplate.sma200SlopeBars,
       });
       if (dailyRegime === null) return null;
-      const weeks = aggregateWeeklyBars(toDatedDailyBars(bars));
+      const weeks = aggregateWeeklyBars(kept.dated);
       const weekly = assessWeeklyStructure(weeks, config.weekly);
       return {
         ...dailyRegime,
@@ -519,14 +545,16 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
   const liquid: { symbol: string; bars: PriceBar[]; dated: DatedDailyBar[]; dollarVolume: number }[] = [];
 
   for (const asset of assets) {
-    const raw = series.get(asset.symbol);
-    if (raw === undefined || !endsOn(raw, tradingDay)) continue;
-    const bars = toPriceBars(raw);
+    const kept = series.get(asset.symbol);
+    series.delete(asset.symbol);
+    const lastDay = kept?.dated[kept.dated.length - 1]?.day;
+    if (kept === undefined || lastDay !== tradingDay) continue;
+    const bars = kept.price;
     const last = bars[bars.length - 1];
     if (!(last.close >= config.universe.minClosePrice)) continue;
     const dollarVolume = averageDollarVolume(bars, config.universe.dollarVolumeDays);
     if (dollarVolume === null || dollarVolume < config.universe.minDollarVolume) continue;
-    liquid.push({ symbol: asset.symbol, bars, dated: toDatedDailyBars(raw), dollarVolume });
+    liquid.push({ symbol: asset.symbol, bars, dated: kept.dated, dollarVolume });
   }
   funnel.liquid = liquid.length;
 
@@ -653,9 +681,9 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
 
   const spy = series.get('SPY');
   let benchmarkReturn: number | null = null;
-  if (spy !== undefined && spy.length > 21) {
-    const last = spy[spy.length - 1].ClosePrice;
-    const past = spy[spy.length - 21].ClosePrice;
+  if (spy !== undefined && spy.price.length > 21) {
+    const last = spy.price[spy.price.length - 1].close;
+    const past = spy.price[spy.price.length - 21].close;
     if (past > 0) benchmarkReturn = last / past - 1;
   }
 

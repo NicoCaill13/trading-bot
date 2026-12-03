@@ -7,6 +7,7 @@ import {
   buildLevelsPineScript,
   computePineHash,
   parseMcpHttpBody,
+  parseWatchlistSymbols,
   planWatchlistDiff,
   syncTradingViewStudyList,
   toTradingViewSymbol,
@@ -200,6 +201,32 @@ describe('parseMcpHttpBody', () => {
   });
 });
 
+describe('parseWatchlistSymbols', () => {
+  it('reads string symbols and ignores the trailing quota note', () => {
+    const text = [
+      '{"symbols":["NYSE:BOX","NASDAQ:NTSK","NASDAQ:NTSK"]}',
+      'Note: quota',
+    ].join('\n');
+    assert.deepEqual(parseWatchlistSymbols(text), ['NYSE:BOX', 'NASDAQ:NTSK']);
+  });
+
+  it('reads object symbols', () => {
+    const text = JSON.stringify({
+      companies: [{ symbol: 'NASDAQ:ENPH' }, { pro_symbol: 'nyse:dk' }],
+    });
+    assert.deepEqual(parseWatchlistSymbols(text), ['NASDAQ:ENPH', 'NYSE:DK']);
+  });
+
+  it('accepts an explicit empty list', () => {
+    assert.deepEqual(parseWatchlistSymbols('{"symbols":[]}'), []);
+  });
+
+  it('refuses a payload that cannot prove the list contents', () => {
+    assert.throws(() => parseWatchlistSymbols('{"name":"Trending IA"}'), /refusing to clear/);
+    assert.throws(() => parseWatchlistSymbols('not-json'), /not JSON/);
+  });
+});
+
 describe('syncTradingViewStudyList', () => {
   async function makeTempEnv(): Promise<{
     dir: string;
@@ -236,8 +263,12 @@ describe('syncTradingViewStudyList', () => {
     return { dir, cfg, creds };
   }
 
-  it('routes Trend and Elastic cards to separate watchlists and uses 0 calls on repeat scan', async () => {
+  it('removes live symbols that are no longer published and only re-reads on the next scan', async () => {
     const { dir, cfg } = await makeTempEnv();
+    const lists = new Map<string, string[]>([
+      ['358212571', ['NYSE:BOX', 'NASDAQ:NTSK']],
+      ['358216488', ['NASDAQ:ENPH', 'NASDAQ:GDS']],
+    ]);
     const rpcCalls: Array<{ method: string; toolName?: string; args?: Record<string, unknown> }> = [];
 
     const fetchFn: FetchLike = async (_url, init) => {
@@ -273,18 +304,31 @@ describe('syncTradingViewStudyList', () => {
         return new Response('', { status: 202 });
       }
 
+      const toolName = payload.params?.name ?? '';
+      const args = payload.params?.arguments ?? {};
+      const watchlistId = String(args.watchlist_id ?? '');
+      let text = 'ok';
+      if (toolName === 'mcp-watchlist-get-watchlist') {
+        text = JSON.stringify({ symbols: lists.get(watchlistId) ?? [] });
+      } else if (toolName === 'mcp-watchlist-remove-from-watchlist') {
+        const removing = new Set((args.symbols as string[]) ?? []);
+        lists.set(
+          watchlistId,
+          (lists.get(watchlistId) ?? []).filter(symbol => !removing.has(symbol)),
+        );
+      } else if (toolName === 'mcp-watchlist-add-to-watchlist') {
+        const current = lists.get(watchlistId) ?? [];
+        for (const symbol of (args.symbols as string[]) ?? []) {
+          if (!current.includes(symbol)) current.push(symbol);
+        }
+        lists.set(watchlistId, current);
+      }
+
       return new Response(
         JSON.stringify({
           jsonrpc: '2.0',
           id: payload.id,
-          result: {
-            content: [
-              {
-                type: 'text',
-                text: '{"symbols":["NYSE:BOX"],"watchlist_id":"358212571"}\nNote: More than half of your daily tool-call quota has been used.',
-              },
-            ],
-          },
+          result: { content: [{ type: 'text', text }] },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
@@ -304,30 +348,44 @@ describe('syncTradingViewStudyList', () => {
         log: silentLog,
       });
       assert.equal(first.error, null);
-      assert.equal(first.toolCallsUsed, 3);
-      assert.deepEqual(first.addedSymbols, ['NYSE:BOX', 'NASDAQ:ENPH']);
+      assert.equal(first.toolCallsUsed, 5);
+      assert.deepEqual(first.addedSymbols, []);
+      assert.deepEqual(first.removedSymbols, ['NASDAQ:NTSK', 'NASDAQ:GDS']);
       assert.equal(first.pineUpdated, true);
 
       const toolInvocations = rpcCalls.filter(c => c.method === 'tools/call');
-      assert.equal(toolInvocations.length, 3);
-      assert.equal(toolInvocations[0].toolName, 'mcp-watchlist-add-to-watchlist');
-      assert.equal(toolInvocations[0].args?.watchlist_id, '358212571');
-      assert.deepEqual(toolInvocations[0].args?.symbols, ['NYSE:BOX']);
-      assert.equal(toolInvocations[1].toolName, 'mcp-watchlist-add-to-watchlist');
-      assert.equal(toolInvocations[1].args?.watchlist_id, '358216488');
-      assert.deepEqual(toolInvocations[1].args?.symbols, ['NASDAQ:ENPH']);
-      assert.equal(toolInvocations[2].toolName, 'mcp-tv-update-pine-script');
+      assert.deepEqual(
+        toolInvocations.map(call => call.toolName),
+        [
+          'mcp-watchlist-get-watchlist',
+          'mcp-watchlist-get-watchlist',
+          'mcp-watchlist-remove-from-watchlist',
+          'mcp-watchlist-remove-from-watchlist',
+          'mcp-tv-update-pine-script',
+        ],
+      );
+      assert.deepEqual(toolInvocations[2].args?.symbols, ['NASDAQ:NTSK']);
+      assert.equal(toolInvocations[2].args?.watchlist_id, '358212571');
+      assert.deepEqual(toolInvocations[3].args?.symbols, ['NASDAQ:GDS']);
+      assert.equal(toolInvocations[3].args?.watchlist_id, '358216488');
 
-      const totalNetworkBeforeRepeat = rpcCalls.length;
+      const callsBeforeRepeat = toolInvocations.length;
       const second = await syncTradingViewStudyList(report, cfg, {
         fetchFn,
         nowMs: () => 1_700_000_010_000,
         log: silentLog,
       });
       assert.equal(second.error, null);
-      assert.equal(second.toolCallsUsed, 0);
+      assert.equal(second.toolCallsUsed, 2);
       assert.equal(second.skippedUnchanged, true);
-      assert.equal(rpcCalls.length, totalNetworkBeforeRepeat);
+      assert.equal(second.removedSymbols.length, 0);
+      const repeatTools = rpcCalls
+        .filter(c => c.method === 'tools/call')
+        .slice(callsBeforeRepeat);
+      assert.deepEqual(
+        repeatTools.map(call => call.toolName),
+        ['mcp-watchlist-get-watchlist', 'mcp-watchlist-get-watchlist'],
+      );
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }

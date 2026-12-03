@@ -38,9 +38,8 @@ function renderCard(lines: string[], card: StudyCard, index: number): void {
   lines.push(`- Entrée de référence : ${money(card.entry)}`);
   if (isElastic) {
     const g1 = card.entry > 0 ? (card.target2r - card.entry) / card.entry : 0;
-    const g2 = card.entry > 0 ? (card.target3r - card.entry) / card.entry : 0;
-    lines.push(`- Objectif 1 (MM20 Daily — prise de profit) : ${money(card.target2r)} (+${pct(g1)})`);
-    lines.push(`- Objectif 2 (extension résistance) : ${money(card.target3r)} (+${pct(g2)})`);
+    lines.push(`- Sortie (MM5 Daily) : ${money(card.target2r)} (+${pct(g1)})`);
+    lines.push('- Échéance : 5 séances, la tenue s\'arrête là');
   } else {
     lines.push(`- Objectif 2R : ${money(card.target2r)}`);
     lines.push(`- Objectif 3R : ${money(card.target3r)}`);
@@ -55,9 +54,11 @@ function renderCard(lines: string[], card: StudyCard, index: number): void {
   );
   if (isElastic) {
     lines.push(
-      `- Repères Élastique : Bollinger W basse ${card.weeklyBollingerLower == null ? 'n/a' : money(card.weeklyBollingerLower)}, ` +
-      `MM7 Daily ${card.mm7Daily == null ? 'n/a' : money(card.mm7Daily)}, ` +
-      `MM20 Daily ${card.mm20Daily == null ? 'n/a' : money(card.mm20Daily)}`,
+      `- Repères élastique : MM200 ${card.sma200Daily == null ? 'n/a' : money(card.sma200Daily)}, ` +
+      `RSI(2) ${card.rsi2 == null ? 'n/a' : card.rsi2.toFixed(1)}, ` +
+      `MM5 ${card.sma5Daily == null ? 'n/a' : money(card.sma5Daily)}, ` +
+      `MM20 (contexte) ${card.mm20Daily == null ? 'n/a' : money(card.mm20Daily)}, ` +
+      `Bollinger W basse ${card.weeklyBollingerLower == null ? 'n/a' : money(card.weeklyBollingerLower)}`,
     );
   }
   lines.push(
@@ -124,7 +125,7 @@ export function formatSwingReport(report: SwingStudyReport): string {
   lines.push(`- Figures chartistes (Piste 1) : ${funnel.chartSetups}`);
   lines.push(`- Episodic pivots candidats / retenus : ${funnel.episodicCandidates} / ${funnel.episodicPass}`);
   lines.push(
-    `- Rebonds élastiques Bollinger W + MM7 candidats / retenus (Piste 2) : ` +
+    `- Rebonds élastiques (MM200, RSI(2) ou plus bas 20j) candidats / retenus (Piste 2) : ` +
     `${funnel.elasticCandidates ?? 0} / ${funnel.elasticPass ?? 0}`,
   );
   lines.push(`- Écartés car résistance Weekly trop proche (< 2R) : ${funnel.rejectedOverheadSupply}`);
@@ -155,10 +156,10 @@ export function formatSwingReport(report: SwingStudyReport): string {
     trendCards.forEach((card, idx) => renderCard(lines, card, idx));
   }
 
-  lines.push('## Piste 2 — Rebonds Élastiques (Bollinger Weekly + MM7 Daily)');
+  lines.push('## Piste 2 — Rebonds élastiques (au-dessus de la MM200)');
   lines.push('');
   lines.push(
-    '*Gestion tactique courte (2 à 6 séances) : vente sur force vers la MM20 Daily, stop strict sous la mèche.*',
+    '*Court terme : sortie sur la MM5 Daily, ou au bout de 5 séances. Stop sous le plus bas du signal. Pas de tenue 3R.*',
   );
   lines.push('');
   if (elasticCards.length === 0) {
@@ -184,7 +185,7 @@ export function formatSwingAlert(report: SwingStudyReport): string {
   const top = report.cards.slice(0, 10).map(card => {
     const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
     if (isElastic) {
-      return `[ELASTIC] ${card.symbol} ${card.grade} pivot ${card.pivot.toFixed(2)} stop ${card.stop.toFixed(2)} -> MM20 ${card.target2r.toFixed(2)}`;
+      return `[ELASTIC] ${card.symbol} ${card.grade} pivot ${card.pivot.toFixed(2)} stop ${card.stop.toFixed(2)} -> MM5 ${card.target2r.toFixed(2)}`;
     }
     const sr = card.weeklyBlueSky
       ? 'BlueSky'

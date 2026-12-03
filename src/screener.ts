@@ -409,6 +409,9 @@ function evaluatePublishCandidate(
         adrPct: adr,
         rvol: setup.rvol,
         distanceFromHigh52wPct: distance,
+        sma5Daily: setup.sma5Daily ?? null,
+        sma200Daily: setup.sma200Daily ?? null,
+        rsi2: setup.rsi2 ?? null,
         mm7Daily: setup.mm7Daily ?? null,
         mm20Daily: setup.mm20Daily ?? null,
         weeklyBollingerLower: setup.weeklyBollingerLower ?? null,
@@ -634,8 +637,8 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       }
     }
 
-    // Track 2 — Elastic Oversold Bounce (Bollinger Weekly + MM7 Daily).
-    // Only evaluated when the name is NOT already a Stage-2 Trend Template leader.
+    // Track 2 — elastic long above the 200-day average (RSI(2) or a failed 20-day low).
+    // Skipped when the name already qualifies as a trend leader.
     if (!template?.passed) {
       const elastic = detectElasticBounce(
         entry.bars,

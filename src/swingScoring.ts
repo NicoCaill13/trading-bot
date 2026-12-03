@@ -61,26 +61,22 @@ function scoreWeekly(
 function scoreElasticSetup(input: ScoreInput): ScoreResult {
   const { setup, riskPct, adrPct } = input;
   const entry = setup.pivot;
-  const mm20 = setup.mm20Daily ?? setup.target1Override ?? entry;
-  const rewardPerShare = Math.max(0, mm20 - entry);
+  const exit = setup.sma5Daily ?? setup.target1Override ?? entry;
+  const rewardPerShare = Math.max(0, exit - entry);
   const riskPerShare = Math.max(1e-9, entry * riskPct);
-  const rrToMm20 = rewardPerShare / riskPerShare;
+  const rrToExit = rewardPerShare / riskPerShare;
   const upsidePct = entry > 0 ? rewardPerShare / entry : 0;
 
-  // 1. Reward-to-risk toward Daily SMA20 (up to 35 pts)
-  const rrPts = 35 * clamp01((rrToMm20 - 1.0) / 2.2);
-  // 2. Raw bounce amplitude toward Daily SMA20 (up to 25 pts)
-  const upsidePts = 25 * clamp01(upsidePct / 0.22);
-  // 3. Trigger state & volume participation (up to 20 pts)
-  const rvol = setup.rvol ?? 1;
-  const stateBase = setup.state === 'FRESH_BREAKOUT' ? 12 : 9;
-  const triggerPts = stateBase + 8 * clamp01((rvol - 0.8) / 1.5);
-  // 4. Volatility spring / ADR vs stop asymmetry (up to 20 pts)
+  // Exit is the 5-day average, a short snap-back, not a move to the 20-day mean.
+  const rrPts = 25 * clamp01((rrToExit - 0.3) / 1.2);
+  const upsidePts = 25 * clamp01(upsidePct / 0.04);
+  const rsi = setup.rsi2;
+  const rsiPts = rsi === null || rsi === undefined ? 10 : 30 * clamp01((15 - rsi) / 15);
   const adr = adrPct / 100;
   const adrPts = 10 * clamp01((adrPct - 5) / 6);
   const stopPts = riskPct <= 0 ? 0 : 10 * clamp01((1.3 * adr) / riskPct);
 
-  const masterScore = Math.round(rrPts + upsidePts + triggerPts + adrPts + stopPts);
+  const masterScore = Math.round(rrPts + upsidePts + rsiPts + adrPts + stopPts);
   let grade: StudyGrade = 'B';
   if (masterScore >= 80) grade = 'A+';
   else if (masterScore >= 65) grade = 'A';
@@ -91,7 +87,7 @@ function scoreElasticSetup(input: ScoreInput): ScoreResult {
  * 100-point multi-timeframe study score.
  * Trend setups: RS 20, daily contraction / dry-up 20, weekly structure / S-R 20,
  * pivot location & breakout volume 15, 52-week high proximity 15, risk vs ADR 10.
- * Elastic setups use dedicated mean-reversion asymmetry scoring.
+ * Elastic setups score the snap-back to the 5-day average and the RSI(2) extreme.
  */
 export function scoreSetup(input: ScoreInput): ScoreResult {
   if (input.setup.pattern === 'ELASTIC_BOUNCE' || input.setup.track === 'ELASTIC_BOUNCE') {

@@ -154,7 +154,7 @@ describe('TradingView symbol & Pine v6 generation', () => {
     );
     assert.match(
       code,
-      /"BE" => "163\.02\|teal\|Entree;137\.16\|green\|Support BB W;210\|purple\|Resistance W;153\.11\|red\|Stop;180\.5\|orange\|Sortie MM20D;205\|orange\|Sortie Obj 2"/,
+      /"BE" => "163\.02\|teal\|Entree;137\.16\|green\|Support BB W;210\|purple\|Resistance W;153\.11\|red\|Stop;180\.5\|orange\|Sortie MM5"/,
     );
 
     const emptyCode = buildLevelsPineScript([]);

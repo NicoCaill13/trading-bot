@@ -2,92 +2,109 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeBollingerBands,
+  computeRsi,
   detectElasticBounce,
+  isDownwardBandWalk,
   type ElasticBounceOpts,
 } from '../../src/patterns/elasticBounce';
-import { aggregateWeeklyBars, assessWeeklyStructure, DEFAULT_WEEKLY_OPTS } from '../../src/weeklyStructure';
-import type { DatedDailyBar } from '../../src/types';
+import type { PriceBar, WeeklyBar } from '../../src/types';
 
 const opts: ElasticBounceOpts = {
-  minPrice: 15,
-  minDollarVolume: 100_000_000,
-  minAdrPct: 6.0,
+  minPrice: 12,
+  minDollarVolume: 40_000_000,
+  minAdrPct: 4.5,
+  sma200Period: 200,
+  rsiPeriod: 2,
+  maxRsi2: 10,
+  swingLowLookback: 20,
   weeklyBbPeriod: 20,
   weeklyBbStdDev: 2,
-  weeklyMmPeriod: 7,
-  weeklyLowerTouchTolerancePct: 0.015,
-  dailyMmFastPeriod: 7,
-  dailyMmTargetPeriod: 20,
-  maxDistanceBelowMm7Pct: 0.06,
-  maxExtensionAboveMm7Pct: 0.035,
-  mm7DecelerationRatio: 0.85,
-  mm7FlatSlopeMaxPct: 0.012,
-  minUpsideToMm20Pct: 0.09,
-  minCloseLocation: 0.65,
-  minRecentRvol: 0.90,
+  exitSmaPeriod: 5,
+  contextSmaPeriod: 20,
+  maxHoldSessions: 5,
+  minCloseLocation: 0.5,
   rvolAvgDays: 14,
-  baseMaxRiskPct: 0.10,
-  adrRiskMultiple: 1.5,
-  minRewardToRisk: 1.5,
+  baseMaxRiskPct: 0.11,
+  adrRiskMultiple: 1.6,
+  minRiskPct: 0.015,
 };
 
-function addBusinessDays(startIso: string, count: number): string[] {
-  const days: string[] = [];
-  const d = new Date(`${startIso}T00:00:00Z`);
-  while (days.length < count) {
-    const wd = d.getUTCDay();
-    if (wd !== 0 && wd !== 6) {
-      days.push(d.toISOString().slice(0, 10));
-    }
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
-  return days;
+function bar(close: number, patch: Partial<PriceBar> = {}): PriceBar {
+  return {
+    open: patch.open ?? close - 0.3,
+    high: patch.high ?? close + 0.5,
+    low: patch.low ?? close - 0.5,
+    close: patch.close ?? close,
+    volume: patch.volume ?? 2_000_000,
+  };
 }
 
-function buildElasticSeries(): DatedDailyBar[] {
-  // 32 weeks (160 sessions): steady around 220, then sharp 3-week flush to 137, then reversal bar to 161
-  const dates = addBusinessDays('2026-03-02', 160);
-  const bars: DatedDailyBar[] = [];
-  for (let i = 0; i < dates.length; i++) {
-    let close = 220 + Math.sin(i / 5) * 4;
-    let open = close - 1;
-    let high = close + 5;
-    let low = close - 5;
-    let volume = 2_000_000;
+function week(close: number, index: number): WeeklyBar {
+  const start = new Date(Date.UTC(2024, 0, 1 + index * 7));
+  const end = new Date(start);
+  end.setUTCDate(start.getUTCDate() + 4);
+  return {
+    weekStart: start.toISOString().slice(0, 10),
+    weekEnd: end.toISOString().slice(0, 10),
+    sessions: 5,
+    open: close,
+    high: close + 1,
+    low: close - 1,
+    close,
+    volume: 5_000_000,
+  };
+}
 
-    if (i >= 140 && i < 157) {
-      // Sharp selloff from 220 down to 156
-      const step = i - 140;
-      close = 220 - step * 3.8;
-      open = close + 2;
-      high = open + 3;
-      low = close - 4;
-    } else if (i === 157) {
-      // Capitulation pierce of Weekly lower Bollinger down to 136.9, hammer close 153
-      open = 145;
-      low = 136.9;
-      high = 155.5;
-      close = 153;
-      volume = 3_500_000;
-    } else if (i === 158) {
-      // Stabilization day
-      open = 152;
-      low = 150;
-      high = 156;
-      close = 155;
-      volume = 2_400_000;
-    } else if (i === 159) {
-      // Reclaim of flattening Daily MM7 on strong close location
-      open = 154.5;
-      low = 153;
-      high = 159.2;
-      close = 159;
-      volume = 2_600_000;
-    }
-
-    bars.push({ day: dates[i], open, high, low, close, volume });
-  }
+/** Rising daily series whose last bar is a small reclaim still under the 5-day average. */
+function buildRsiSeries(): PriceBar[] {
+  const bars: PriceBar[] = [];
+  for (let i = 0; i < 205; i++) bars.push(bar(80 + i * 0.45));
+  bars.push(bar(164));
+  bars.push(bar(155));
+  bars.push(bar(146));
+  bars.push({
+    open: 140.2,
+    high: 145.4,
+    low: 138.4,
+    close: 144.6,
+    volume: 2_000_000,
+  });
   return bars;
+}
+
+/**
+ * Recent 20-day lows sit just above today's low. Today closes up, so RSI(2)
+ * is not in the extreme zone, but the failed low is a Turtle Soup.
+ */
+function buildTurtleSeries(): PriceBar[] {
+  const bars: PriceBar[] = [];
+  for (let i = 0; i < 190; i++) bars.push(bar(110));
+  const tail = [
+    150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150,
+    144, 142, 140, 138,
+  ];
+  for (const close of tail) {
+    bars.push(bar(close, { open: close + 0.4, high: close + 0.6, low: close - 1 }));
+  }
+  bars.push({
+    open: 137.4,
+    high: 141.6,
+    low: 135.2,
+    close: 140.2,
+    volume: 2_000_000,
+  });
+  return bars;
+}
+
+function calmWeeks(): WeeklyBar[] {
+  return Array.from({ length: 30 }, (_, index) => week(100 + index, index));
+}
+
+function walkingDownWeeks(): WeeklyBar[] {
+  const weeks = Array.from({ length: 24 }, (_, index) => week(100, index));
+  weeks.push(week(70, 24));
+  weeks.push(week(45, 25));
+  return weeks;
 }
 
 describe('computeBollingerBands', () => {
@@ -100,23 +117,74 @@ describe('computeBollingerBands', () => {
   });
 });
 
+describe('computeRsi', () => {
+  it('returns 100 when every change is a gain and 0 when the last changes are losses', () => {
+    assert.equal(computeRsi([10, 11, 12, 13], 2), 100);
+    assert.equal(computeRsi([100, 100, 90, 80], 2), 0);
+  });
+});
+
+describe('isDownwardBandWalk', () => {
+  it('rejects a close still outside a lower band that is opening downward', () => {
+    const previous = { middle: 100, lower: 90, upper: 110 };
+    const current = { middle: 90, lower: 70, upper: 110 };
+    assert.equal(isDownwardBandWalk(current, previous, 68), true);
+    assert.equal(isDownwardBandWalk(current, previous, 75), false);
+  });
+});
+
 describe('detectElasticBounce', () => {
-  it('flags an institutional Weekly Bollinger + flattening Daily MM7 reversal', () => {
-    const dated = buildElasticSeries();
-    const weeks = aggregateWeeklyBars(dated);
-    const weekly = assessWeeklyStructure(weeks, DEFAULT_WEEKLY_OPTS);
-    const setup = detectElasticBounce(dated, weeks, weekly, 350_000_000, 9.2, opts);
+  it('publishes an RSI(2) reclaim above the 200-day average with the exit at the 5-day average', () => {
+    const bars = buildRsiSeries();
+    const setup = detectElasticBounce(bars, calmWeeks(), null, 80_000_000, 6, opts);
     assert.ok(setup);
+    const last = bars[bars.length - 1];
     assert.equal(setup.pattern, 'ELASTIC_BOUNCE');
     assert.equal(setup.track, 'ELASTIC_BOUNCE');
-    assert.ok(setup.target1Override !== undefined && setup.target1Override > setup.pivot);
-    assert.ok(setup.weeklyBollingerLower !== null && setup.weeklyBollingerLower !== undefined);
+    assert.equal(setup.state, 'FRESH_BREAKOUT');
+    assert.equal(setup.pivot, last.close);
+    assert.equal(setup.stop, last.low);
+    assert.equal(setup.target1Override, setup.sma5Daily);
+    assert.equal(setup.target2Override, setup.sma5Daily);
+    assert.ok((setup.sma5Daily ?? 0) > last.close);
+    assert.ok(last.close > (setup.sma200Daily ?? Infinity));
+    assert.ok((setup.rsi2 ?? 100) <= opts.maxRsi2);
+    assert.match(setup.thesis, /MM5/);
+    assert.match(setup.thesis, /5 séances/);
+    assert.doesNotMatch(setup.thesis, /3R/);
   });
 
-  it('rejects illiquid names even when the chart geometry matches', () => {
-    const dated = buildElasticSeries();
-    const weeks = aggregateWeeklyBars(dated);
-    const weekly = assessWeeklyStructure(weeks, DEFAULT_WEEKLY_OPTS);
-    assert.equal(detectElasticBounce(dated, weeks, weekly, 20_000_000, 9.2, opts), null);
+  it('publishes a failed 20-day low even when RSI(2) is not extreme', () => {
+    const bars = buildTurtleSeries();
+    const setup = detectElasticBounce(bars, calmWeeks(), null, 80_000_000, 6, opts);
+    assert.ok(setup);
+    assert.ok((setup.rsi2 ?? 0) > opts.maxRsi2);
+    assert.match(setup.thesis, /plus bas 20 séances/);
+    assert.equal(setup.stop, bars[bars.length - 1].low);
+    assert.equal(setup.target1Override, setup.sma5Daily);
+  });
+
+  it('rejects a close that is not above the 200-day average', () => {
+    const bars = buildRsiSeries();
+    const last = bars[bars.length - 1];
+    bars[bars.length - 1] = { ...last, open: 88, high: 96, low: 86, close: 94 };
+    assert.equal(detectElasticBounce(bars, calmWeeks(), null, 80_000_000, 6, opts), null);
+  });
+
+  it('rejects a weekly band that is opening downward with the close still outside it', () => {
+    const bars = buildRsiSeries();
+    assert.equal(detectElasticBounce(bars, walkingDownWeeks(), null, 80_000_000, 6, opts), null);
+  });
+
+  it('rejects a bar that does not close above its open', () => {
+    const bars = buildRsiSeries();
+    const last = bars[bars.length - 1];
+    bars[bars.length - 1] = { ...last, open: last.close + 1 };
+    assert.equal(detectElasticBounce(bars, calmWeeks(), null, 80_000_000, 6, opts), null);
+  });
+
+  it('rejects illiquid names even when the signal matches', () => {
+    const bars = buildRsiSeries();
+    assert.equal(detectElasticBounce(bars, calmWeeks(), null, 20_000_000, 6, opts), null);
   });
 });

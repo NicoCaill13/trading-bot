@@ -188,9 +188,12 @@ export interface SwingSetup {
   /** Average volume of the contraction / average volume before it. Lower is drier. */
   volumeDryUpRatio: number | null;
   contractionDepths: number[];
-  /** Optional structural targets (e.g. Daily SMA20 / Weekly resistance on mean-reversion). */
+  /** Elastic exit is the daily SMA5. Both overrides carry that price so a 3R fallback is not invented. */
   target1Override?: number;
   target2Override?: number;
+  sma5Daily?: number | null;
+  sma200Daily?: number | null;
+  rsi2?: number | null;
   mm7Daily?: number | null;
   mm20Daily?: number | null;
   weeklyBollingerLower?: number | null;
@@ -246,6 +249,9 @@ export interface StudyCard {
   adrPct: number;
   rvol: number | null;
   distanceFromHigh52wPct: number | null;
+  sma5Daily?: number | null;
+  sma200Daily?: number | null;
+  rsi2?: number | null;
   mm7Daily?: number | null;
   mm20Daily?: number | null;
   weeklyBollingerLower?: number | null;

@@ -244,12 +244,7 @@ function collectCardLevels(card: StudyCard): PineLevel[] {
     levels.push({
       price: roundPrice(card.target2r),
       colorToken: 'orange',
-      label: 'Sortie MM20D',
-    });
-    levels.push({
-      price: roundPrice(card.target3r),
-      colorToken: 'orange',
-      label: 'Sortie Obj 2',
+      label: 'Sortie MM5',
     });
   } else {
     levels.push({

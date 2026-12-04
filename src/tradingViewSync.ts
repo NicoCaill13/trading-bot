@@ -682,8 +682,19 @@ export function parseWatchlistSymbols(toolText: string): string[] {
   if (!isRecord(parsed)) {
     throw new Error('Watchlist response is not an object — refusing to treat the list as empty');
   }
-  const rawList = parsed.symbols ?? parsed.companies ?? parsed.items;
-  if (!Array.isArray(rawList)) {
+  const nested = isRecord(parsed.watchlist)
+    ? parsed.watchlist
+    : isRecord(parsed.data)
+      ? isRecord(parsed.data.watchlist) ? parsed.data.watchlist : parsed.data
+      : null;
+  const rawList =
+    (Array.isArray(parsed.symbols) ? parsed.symbols : null) ??
+    (Array.isArray(parsed.companies) ? parsed.companies : null) ??
+    (Array.isArray(parsed.items) ? parsed.items : null) ??
+    (nested !== null && Array.isArray(nested.symbols) ? nested.symbols : null) ??
+    (nested !== null && Array.isArray(nested.companies) ? nested.companies : null) ??
+    (nested !== null && Array.isArray(nested.items) ? nested.items : null);
+  if (rawList === null) {
     throw new Error('Watchlist response has no symbols array — refusing to clear the list');
   }
 

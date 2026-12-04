@@ -221,6 +221,17 @@ describe('parseWatchlistSymbols', () => {
     assert.deepEqual(parseWatchlistSymbols('{"symbols":[]}'), []);
   });
 
+  it('reads symbols nested under the watchlist object', () => {
+    const text = JSON.stringify({
+      watchlist: {
+        id: 358212571,
+        name: 'Trending IA',
+        symbols: ['NASDAQ:PLUS', 'NYSE:IOT'],
+      },
+    });
+    assert.deepEqual(parseWatchlistSymbols(text), ['NASDAQ:PLUS', 'NYSE:IOT']);
+  });
+
   it('refuses a payload that cannot prove the list contents', () => {
     assert.throws(() => parseWatchlistSymbols('{"name":"Trending IA"}'), /refusing to clear/);
     assert.throws(() => parseWatchlistSymbols('not-json'), /not JSON/);

@@ -606,21 +606,28 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     }
 
     // The published long is the same-day trip from the 20-day average to the
-    // upper Bollinger band. Multi-week bases stay in the funnel count only.
-    const session = detectSameDayBand(entry.bars, adr, config.sameDayBand);
-    if (session !== null) {
-      funnel.sameDayCandidates = (funnel.sameDayCandidates ?? 0) + 1;
-      const draft = tryPublish(
-        entry.symbol,
-        exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
-        entry.bars,
-        weekly,
-        session,
-        rs,
-        adr,
-        funnel,
-      );
-      if (draft !== null) drafts.push(draft);
+    // upper Bollinger band on a Stage 2 leader (RS >= minRsRating).
+    if (
+      weekly !== null &&
+      weekly.stage === 'STAGE_2' &&
+      rs !== null &&
+      rs >= config.sameDayBand.minRsRating
+    ) {
+      const session = detectSameDayBand(entry.bars, adr, config.sameDayBand);
+      if (session !== null) {
+        funnel.sameDayCandidates = (funnel.sameDayCandidates ?? 0) + 1;
+        const draft = tryPublish(
+          entry.symbol,
+          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+          entry.bars,
+          weekly,
+          session,
+          rs,
+          adr,
+          funnel,
+        );
+        if (draft !== null) drafts.push(draft);
+      }
     }
 
     const episodic = detectEpisodicPivot(entry.bars, config.episodicPivot);

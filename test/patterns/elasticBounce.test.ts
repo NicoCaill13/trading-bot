@@ -27,6 +27,8 @@ const opts: ElasticBounceOpts = {
   baseMaxRiskPct: 0.11,
   adrRiskMultiple: 1.6,
   minRiskPct: 0.015,
+  minUpsidePct: 0.025,
+  minRewardRisk: 0.5,
 };
 
 function bar(close: number, patch: Partial<PriceBar> = {}): PriceBar {
@@ -80,17 +82,17 @@ function buildTurtleSeries(): PriceBar[] {
   const bars: PriceBar[] = [];
   for (let i = 0; i < 190; i++) bars.push(bar(110));
   const tail = [
-    150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150,
-    144, 142, 140, 138,
+    154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154,
+    152, 150, 139, 139.5,
   ];
   for (const close of tail) {
     bars.push(bar(close, { open: close + 0.4, high: close + 0.6, low: close - 1 }));
   }
   bars.push({
     open: 137.4,
-    high: 141.6,
-    low: 135.2,
-    close: 140.2,
+    high: 141.0,
+    low: 136.5,
+    close: 140.0,
     volume: 2_000_000,
   });
   return bars;
@@ -186,5 +188,21 @@ describe('detectElasticBounce', () => {
   it('rejects illiquid names even when the signal matches', () => {
     const bars = buildRsiSeries();
     assert.equal(detectElasticBounce(bars, calmWeeks(), null, 20_000_000, 6, opts), null);
+  });
+
+  it('rejects a bounce whose SMA5 upside is trivial vs risk (OLLI case)', () => {
+    const bars: PriceBar[] = [];
+    for (let i = 0; i < 200; i++) bars.push(bar(80));
+    for (const close of [94.5, 94.0, 93.2, 92.9]) {
+      bars.push(bar(close, { low: close - 1 }));
+    }
+    bars.push({
+      open: 87.6,
+      high: 94.7,
+      low: 86.0,
+      close: 92.87,
+      volume: 2_000_000,
+    });
+    assert.equal(detectElasticBounce(bars, calmWeeks(), null, 80_000_000, 5, opts), null);
   });
 });

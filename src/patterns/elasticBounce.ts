@@ -26,6 +26,8 @@ export interface ElasticBounceOpts {
   baseMaxRiskPct: number;
   adrRiskMultiple: number;
   minRiskPct: number;
+  minUpsidePct: number;
+  minRewardRisk: number;
 }
 
 export interface BollingerBands {
@@ -187,6 +189,10 @@ export function detectElasticBounce(
   const riskPct = (entry - stop) / entry;
   const maxAllowedRisk = Math.max(opts.baseMaxRiskPct, opts.adrRiskMultiple * (adrPct / 100));
   if (riskPct <= opts.minRiskPct || riskPct > maxAllowedRisk) return null;
+
+  const upsidePct = (sma5 - entry) / entry;
+  if (upsidePct < opts.minUpsidePct) return null;
+  if (upsidePct / riskPct < opts.minRewardRisk) return null;
 
   const rvol = computeBarRvol(bars, n - 1, opts.rvolAvgDays);
   const triggers: string[] = [];

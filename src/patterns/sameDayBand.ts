@@ -10,10 +10,12 @@ export interface SameDayBandOpts {
   risingLookback: number;
   /** Last close may sit this far above the 20-day average and still be "on" it. */
   maxCloseAboveSma: number;
-  /** Low may print this far above the average and still count as a tag. */
+  /** Low must actually test the average (at most a tiny fraction above it). */
   tagTolerance: number;
   /** Low may pierce the average by this much. A deeper break is not the touch. */
   maxPiercePct: number;
+  /** Reject bearish bars crushed onto the average: require green bar or upper-half close. */
+  minReversalCloseLocation: number;
   minGainPct: number;
   /** Upper band must sit within this multiple of ADR, so the exit fits in one session. */
   maxGainAdrMultiple: number;
@@ -50,6 +52,12 @@ export function detectSameDayBand(
   if (last.low > sma * (1 + opts.tagTolerance) || last.low < sma * (1 - opts.maxPiercePct)) {
     return null;
   }
+  const barRange = last.high - last.low;
+  if (!(barRange > 0)) return null;
+  const closeLocation = (last.close - last.low) / barRange;
+  const hasBuyerRejection =
+    last.close > last.open || closeLocation >= opts.minReversalCloseLocation;
+  if (!hasBuyerRejection) return null;
   if (!(upper > last.high)) return null;
 
   const gain = (upper - sma) / sma;

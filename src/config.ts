@@ -143,6 +143,21 @@ const config = {
     reversalMaxAgeBars: 2,
   },
 
+  sameDayBand: {
+    smaPeriod: 20,
+    sma50Period: 50,
+    sma200Period: 200,
+    bbStdDev: 2,
+    risingLookback: 5,
+    maxCloseAboveSma: 0.025,
+    tagTolerance: 0.01,
+    maxPiercePct: 0.02,
+    minGainPct: 0.04,
+    maxGainAdrMultiple: 1.5,
+    minStopPct: 0.004,
+    rvolAvgDays: 14,
+  },
+
   elasticBounce: {
     minPrice: parseFloatEnv('ELASTIC_MIN_PRICE', 12),
     minDollarVolume: parseFloatEnv('ELASTIC_MIN_DOLLAR_VOLUME', 40_000_000),

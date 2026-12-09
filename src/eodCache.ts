@@ -9,6 +9,25 @@ import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
 
 const log = createLogger('EOD_CACHE');
 
+/** Newest trading-day directories kept on disk. Each full day is about 370 MB. */
+export const EOD_CACHE_KEEP_DAYS = 2;
+
+let cacheWritesDisabled = false;
+let suppressedWriteFailures = 0;
+
+export function resetEodCacheWriteFailures(): void {
+  cacheWritesDisabled = false;
+  suppressedWriteFailures = 0;
+}
+
+export function flushEodCacheWriteFailures(): void {
+  if (suppressedWriteFailures === 0) return;
+  log.warn(
+    `EOD cache writes skipped for ${suppressedWriteFailures} more symbol(s) after the first failure`,
+  );
+  suppressedWriteFailures = 0;
+}
+
 /**
  * Immutable per-session store of adjusted daily bars.
  *
@@ -135,9 +154,42 @@ export async function writeEodBars(
     bars: [...bars],
   };
 
+  if (cacheWritesDisabled) {
+    suppressedWriteFailures++;
+    return;
+  }
+
   try {
     await writeJsonAtomic(recordPath, record);
   } catch (err) {
-    log.warn(`${symbol}: cache write failed — ${toErrorMessage(err)}`);
+    cacheWritesDisabled = true;
+    log.warn(
+      `${symbol}: cache write failed — ${toErrorMessage(err)}. ` +
+      'Further cache writes are skipped for this run',
+    );
   }
+}
+
+/**
+ * Deletes every trading-day directory except the newest `keepDays`.
+ * The cache is only a hit for the window of the day that wrote it, so older
+ * days are not reused and must not fill the disk.
+ */
+export async function pruneEodCache(root: string, keepDays: number): Promise<string[]> {
+  if (keepDays < 1) return [];
+  let entries: string[];
+  try {
+    entries = await fs.readdir(root);
+  } catch {
+    return [];
+  }
+  const days = entries.filter(name => /^\d{4}-\d{2}-\d{2}$/.test(name)).sort();
+  const stale = days.slice(0, Math.max(0, days.length - keepDays));
+  for (const day of stale) {
+    await fs.rm(path.join(root, day), { recursive: true, force: true });
+  }
+  if (stale.length > 0) {
+    log.info(`Pruned ${stale.length} EOD cache day(s): ${stale.join(', ')}`);
+  }
+  return stale;
 }

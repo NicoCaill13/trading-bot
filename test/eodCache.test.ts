@@ -1,9 +1,10 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import config from '../src/config';
-import { readEodBars, writeEodBars } from '../src/eodCache';
+import { readEodBars, writeEodBars, pruneEodCache } from '../src/eodCache';
 import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
 
 // Far-future sentinel: cannot collide with a real screener run in data/eod.
@@ -97,5 +98,21 @@ describe('eodCache', () => {
     await writeEodBars(TRADING_DAY, 'TEST', START_DAY, 'own', BARS);
     const entries = await fs.readdir(path.resolve(config.paths.eodCache, TRADING_DAY));
     assert.deepEqual(entries, ['TEST.json']);
+  });
+});
+
+describe('pruneEodCache', () => {
+  it('keeps only the newest trading-day directories', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eod-prune-'));
+    await fs.mkdir(path.join(root, '2026-12-01'));
+    await fs.mkdir(path.join(root, '2026-12-03'));
+    await fs.mkdir(path.join(root, '2026-12-07'));
+    await fs.writeFile(path.join(root, 'notes.txt'), 'keep');
+
+    const removed = await pruneEodCache(root, 2);
+    assert.deepEqual(removed, ['2026-12-01']);
+    const left = (await fs.readdir(root)).sort();
+    assert.deepEqual(left, ['2026-12-03', '2026-12-07', 'notes.txt']);
+    await fs.rm(root, { recursive: true, force: true });
   });
 });

@@ -5,7 +5,14 @@ import alpaca from './alpacaClient';
 import config from './config';
 import { applySplits, loadSplitIndex, type SplitIndex } from './corporateActions';
 import { fetchDailyBars, type DailyBar } from './dailyBars';
-import { readEodBars, writeEodBars } from './eodCache';
+import {
+  EOD_CACHE_KEEP_DAYS,
+  flushEodCacheWriteFailures,
+  pruneEodCache,
+  readEodBars,
+  resetEodCacheWriteFailures,
+  writeEodBars,
+} from './eodCache';
 import { createLogger } from './logger';
 import { queryRequiredWatchlistTradingDay } from './marketCalendar';
 import { assessIndexRegime, combineRegimes } from './marketRegime';
@@ -13,6 +20,7 @@ import { createNewsProvider } from './newsProvider';
 import { alertCritical, alertInfo } from './notifier';
 import { detectEpisodicPivot } from './patterns/episodicPivot';
 import { detectElasticBounce } from './patterns/elasticBounce';
+import { detectSameDayBand } from './patterns/sameDayBand';
 import { detectCupAndHandle, detectFlatBase, detectKullamagiFlag } from './patterns/continuation';
 import { detectEtei, detectWyckoffSpring } from './patterns/reversal';
 import { detectVcp } from './patterns/vcp';
@@ -310,6 +318,7 @@ function emptyFunnel(universe: number): FunnelStats {
     episodicPass: 0,
     elasticCandidates: 0,
     elasticPass: 0,
+    sameDayCandidates: 0,
     rejectedOverheadSupply: 0,
     rejectedWideRisk: 0,
     published: 0,
@@ -343,6 +352,7 @@ function evaluatePublishCandidate(
     config.referenceSizing.maxPositionPct,
   );
   const isElastic = setup.track === 'ELASTIC_BOUNCE' || setup.pattern === 'ELASTIC_BOUNCE';
+  const isSameDay = setup.pattern === 'SAME_DAY_BAND';
   const maxRiskAllowed = isElastic
     ? Math.max(
         config.elasticBounce.baseMaxRiskPct,
@@ -362,7 +372,7 @@ function evaluatePublishCandidate(
   const clearance = weekly
     ? evaluateWeeklyClearance(weekly, plan.entry, setup.stop, config.weekly.overheadBufferPct)
     : null;
-  if (!isElastic && clearance !== null && !clearance.blueSky && clearance.roomToResistanceR !== null) {
+  if (!isElastic && !isSameDay && clearance !== null && !clearance.blueSky && clearance.roomToResistanceR !== null) {
     const minRoomR =
       (clearance.nearestResistance?.touches ?? 0) >= 2
         ? config.weekly.minRoomToResistanceR
@@ -503,6 +513,8 @@ async function attachCatalysts(drafts: Draft[], tradingDay: string): Promise<Stu
 }
 
 export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyReport> {
+  resetEodCacheWriteFailures();
+  await pruneEodCache(path.resolve(config.paths.eodCache), EOD_CACHE_KEEP_DAYS);
   const tradingDay = asOfTradingDay ?? await queryRequiredWatchlistTradingDay();
   if (tradingDay === null) {
     throw new Error('[SCREENER] Cannot resolve a trading day');
@@ -520,6 +532,7 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
   ];
   const splits = await loadSplitIndex(startDay, tradingDay);
   const series = await loadAdjustedSeries(symbols, tradingDay, startDay, splits);
+  flushEodCacheWriteFailures();
 
   const regimes = config.universe.benchmarks
     .map(symbol => {
@@ -588,53 +601,31 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       if (weekly !== null && weekly.stage === 'STAGE_2') {
         funnel.weeklyTrendPass++;
         const setups = detectChartSetups(entry.bars);
-        if (setups.length > 0) {
-          funnel.chartSetups++;
-          const exchange = exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ';
-          let accepted: Draft | null = null;
-          let firstRejection: 'wide_risk' | 'overhead_supply' = 'wide_risk';
-          for (let idx = 0; idx < setups.length; idx++) {
-            const outcome = evaluatePublishCandidate(
-              entry.symbol,
-              exchange,
-              entry.bars,
-              weekly,
-              setups[idx],
-              rs,
-              adr,
-            );
-            if (outcome.ok) {
-              accepted = outcome.draft;
-              break;
-            }
-            if (idx === 0) firstRejection = outcome.reason;
-          }
-          if (accepted !== null) drafts.push(accepted);
-          else recordRejection(firstRejection, funnel);
-        }
+        if (setups.length > 0) funnel.chartSetups++;
       }
     }
 
+    // The published long is the same-day trip from the 20-day average to the
+    // upper Bollinger band. Multi-week bases stay in the funnel count only.
+    const session = detectSameDayBand(entry.bars, adr, config.sameDayBand);
+    if (session !== null) {
+      funnel.sameDayCandidates = (funnel.sameDayCandidates ?? 0) + 1;
+      const draft = tryPublish(
+        entry.symbol,
+        exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+        entry.bars,
+        weekly,
+        session,
+        rs,
+        adr,
+        funnel,
+      );
+      if (draft !== null) drafts.push(draft);
+    }
+
     const episodic = detectEpisodicPivot(entry.bars, config.episodicPivot);
-    if (episodic !== null) {
-      // Reject episodic gaps trapped below a Stage 4 weekly 30-week MA.
-      if (weekly === null || weekly.close > weekly.sma30w) {
-        funnel.episodicCandidates++;
-        const draft = tryPublish(
-          entry.symbol,
-          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
-          entry.bars,
-          weekly,
-          episodic,
-          rs,
-          adr,
-          funnel,
-        );
-        if (draft !== null) {
-          funnel.episodicPass++;
-          drafts.push(draft);
-        }
-      }
+    if (episodic !== null && (weekly === null || weekly.close > weekly.sma30w)) {
+      funnel.episodicCandidates++;
     }
 
     // Track 2 — elastic long above the 200-day average (RSI(2) or a failed 20-day low).
@@ -733,7 +724,8 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
 
   log.info(
     `Scan ${tradingDay}: published ${cards.length} ` +
-    `(trend ${trendCount}, elastic ${elasticCount}/${funnel.elasticCandidates ?? 0}, ` +
+    `(trend ${trendCount}, séance ${cards.filter(card => card.pattern === 'SAME_DAY_BAND').length}/${funnel.sameDayCandidates ?? 0}, ` +
+    `elastic ${elasticCount}/${funnel.elasticCandidates ?? 0}, ` +
     `template ${funnel.templatePass}, weekly Stage 2 ${funnel.weeklyTrendPass}, ` +
     `episodic ${funnel.episodicPass}, overhead supply ${funnel.rejectedOverheadSupply}, ` +
     `wide stop ${funnel.rejectedWideRisk})`,

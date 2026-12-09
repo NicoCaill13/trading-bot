@@ -93,6 +93,23 @@ describe('judgeCardQuote', () => {
     assert.equal(judgeCardQuote(card(), quote, null, 0.05), null);
   });
 
+  it('rejects a same-day band whose premarket has already reached the upper band', () => {
+    const session = card({
+      symbol: 'PRCH',
+      track: 'TREND',
+      pattern: 'SAME_DAY_BAND',
+      state: 'FORMING_AT_PIVOT',
+      close: 21.7,
+      pivot: 21.36,
+      entry: 21.36,
+      stop: 21.27,
+      target2r: 22.77,
+      target3r: 22.77,
+    });
+    const quote: QuoteSnapshot = { close: 21.7, low: 21.27, premarketClose: 22.9 };
+    assert.match(judgeCardQuote(session, quote, null, 0.05) ?? '', /upper band 22.77/);
+  });
+
   it('keeps the card when the batch has no row for it', () => {
     assert.equal(judgeCardQuote(card(), undefined, 21.98, 0.05), null);
   });

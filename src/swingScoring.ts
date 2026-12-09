@@ -89,7 +89,25 @@ function scoreElasticSetup(input: ScoreInput): ScoreResult {
  * pivot location & breakout volume 15, 52-week high proximity 15, risk vs ADR 10.
  * Elastic setups score the snap-back to the 5-day average and the RSI(2) extreme.
  */
+function scoreSameDayBand(input: ScoreInput): ScoreResult {
+  const entry = input.setup.pivot;
+  const exit = input.setup.target1Override ?? entry;
+  const gain = entry > 0 ? Math.max(0, exit - entry) / entry : 0;
+  const adr = input.adrPct / 100;
+  const gainPts = 50 * clamp01((gain - 0.04) / 0.03);
+  const fit = adr > 0 ? gain / adr : 0;
+  const fitPts = 30 * clamp01(1 - Math.abs(fit - 1.25) / 0.75);
+  const rewardRisk = input.riskPct > 0 ? gain / input.riskPct : 0;
+  const rrPts = 20 * clamp01((rewardRisk - 1) / 3);
+  const masterScore = Math.round(gainPts + fitPts + rrPts);
+  let grade: StudyGrade = 'B';
+  if (masterScore >= 80) grade = 'A+';
+  else if (masterScore >= 65) grade = 'A';
+  return { masterScore, grade };
+}
+
 export function scoreSetup(input: ScoreInput): ScoreResult {
+  if (input.setup.pattern === 'SAME_DAY_BAND') return scoreSameDayBand(input);
   if (input.setup.pattern === 'ELASTIC_BOUNCE' || input.setup.track === 'ELASTIC_BOUNCE') {
     return scoreElasticSetup(input);
   }

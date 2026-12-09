@@ -138,14 +138,20 @@ async function main(): Promise<void> {
       continue;
     }
 
-    try {
-      await scan(null);
-    } catch (err) {
-      const message = toErrorMessage(err);
-      log.error(message);
-      await alertCritical('Radar swing', message);
-      setPhase('idle');
-      await sleep(60_000);
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await scan(null);
+        break;
+      } catch (err) {
+        const message = toErrorMessage(err);
+        log.error(message);
+        await alertCritical('Radar swing', message);
+        setPhase('idle');
+        if (attempt === maxAttempts) break;
+        log.info(`Scan failed (attempt ${attempt}/${maxAttempts}), retrying in 5 min`);
+        await sleep(5 * 60_000);
+      }
     }
   }
 }

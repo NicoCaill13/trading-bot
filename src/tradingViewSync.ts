@@ -126,7 +126,8 @@ export function isTradingBucketCard(card: StudyCard): boolean {
   return (
     card.track === 'ELASTIC_BOUNCE' ||
     card.pattern === 'ELASTIC_BOUNCE' ||
-    card.pattern === 'EPISODIC_PIVOT'
+    card.pattern === 'EPISODIC_PIVOT' ||
+    card.pattern === 'SAME_DAY_BAND'
   );
 }
 
@@ -147,6 +148,14 @@ export function computePineHash(code: string): string {
 }
 
 function collectCardLevels(card: StudyCard): PineLevel[] {
+  if (card.pattern === 'SAME_DAY_BAND') {
+    return [
+      { price: roundPrice(card.entry), colorToken: 'teal', label: 'Entree MM20' },
+      { price: roundPrice(card.stop), colorToken: 'red', label: 'Stop' },
+      { price: roundPrice(card.target2r), colorToken: 'orange', label: 'BB haute' },
+    ];
+  }
+
   const levels: PineLevel[] = [];
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
   const entrySameAsPivot = Math.abs(card.entry - card.pivot) <= PRICE_MERGE_EPSILON;

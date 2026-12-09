@@ -23,6 +23,7 @@ function pct(value: number): string {
 
 function renderCard(lines: string[], card: StudyCard, index: number): void {
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
+  const isSameDay = card.pattern === 'SAME_DAY_BAND';
   lines.push(`### ${index + 1}. ${card.symbol} — ${card.grade} (${card.masterScore}/100)`);
   lines.push('');
   lines.push(`[Graphique](${card.tradingViewUrl})`);
@@ -36,7 +37,12 @@ function renderCard(lines: string[], card: StudyCard, index: number): void {
   lines.push(`- Pivot : ${money(card.pivot)}`);
   lines.push(`- Stop : ${money(card.stop)} (risque ${pct(card.riskPct)})`);
   lines.push(`- Entrée de référence : ${money(card.entry)}`);
-  if (isElastic) {
+  if (isSameDay) {
+    const gain = card.entry > 0 ? (card.target2r - card.entry) / card.entry : 0;
+    lines.push(`- Entrée (MM20) : ${money(card.entry)}`);
+    lines.push(`- Sortie (Bollinger haute) : ${money(card.target2r)} (+${pct(gain)})`);
+    lines.push('- Échéance : la séance');
+  } else if (isElastic) {
     const g1 = card.entry > 0 ? (card.target2r - card.entry) / card.entry : 0;
     lines.push(`- Sortie (MM5 Daily) : ${money(card.target2r)} (+${pct(g1)})`);
     lines.push('- Échéance : 5 séances, la tenue s\'arrête là');
@@ -147,10 +153,10 @@ export function formatSwingReport(report: SwingStudyReport): string {
     card => card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE',
   );
 
-  lines.push('## Piste 1 — Leaders en Tendance (Phase 2 / Momentum)');
+  lines.push('## Piste 1 — MM20 vers Bollinger haute (gain de séance)');
   lines.push('');
   if (trendCards.length === 0) {
-    lines.push('Aucun setup Phase 2 au pivot sur cette séance.');
+    lines.push('Aucune valeur au contact de la MM20 avec la bande haute à portée de séance.');
     lines.push('');
   } else {
     trendCards.forEach((card, idx) => renderCard(lines, card, idx));
@@ -179,11 +185,15 @@ export function formatSwingAlert(report: SwingStudyReport): string {
   const elasticCount = report.cards.length - trendCount;
   const header =
     `${STATUS_LABEL[report.combinedStatus]} — exposition ${report.recommendedExposurePct} %\n` +
-    `${report.cards.length} fiche(s) (Trend: ${trendCount} | Élastique: ${elasticCount})`;
+    `${report.cards.length} fiche(s) (Séance: ${trendCount} | Élastique: ${elasticCount})`;
   if (report.cards.length === 0) return header;
 
   const top = report.cards.slice(0, 10).map(card => {
     const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
+    if (card.pattern === 'SAME_DAY_BAND') {
+      const gain = card.entry > 0 ? ((card.target2r - card.entry) / card.entry) * 100 : 0;
+      return `[SEANCE] ${card.symbol} ${card.grade} MM20 ${card.entry.toFixed(2)} stop ${card.stop.toFixed(2)} -> BB ${card.target2r.toFixed(2)} (+${gain.toFixed(1)}%)`;
+    }
     if (isElastic) {
       return `[ELASTIC] ${card.symbol} ${card.grade} pivot ${card.pivot.toFixed(2)} stop ${card.stop.toFixed(2)} -> MM5 ${card.target2r.toFixed(2)}`;
     }

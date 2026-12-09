@@ -173,7 +173,8 @@ export type SwingPattern =
   | 'WYCKOFF_SPRING'
   | 'ETEI'
   | 'EPISODIC_PIVOT'
-  | 'ELASTIC_BOUNCE';
+  | 'ELASTIC_BOUNCE'
+  | 'SAME_DAY_BAND';
 
 export type StudyGrade = 'A+' | 'A' | 'B';
 
@@ -224,6 +225,7 @@ export interface FunnelStats {
   episodicPass: number;
   elasticCandidates?: number;
   elasticPass?: number;
+  sameDayCandidates?: number;
   rejectedOverheadSupply: number;
   rejectedWideRisk: number;
   published: number;

@@ -82,6 +82,14 @@ export function judgeCardQuote(
     return `low ${quote.low.toFixed(2)} through stop ${card.stop.toFixed(2)}`;
   }
 
+  if (
+    card.pattern === 'SAME_DAY_BAND' &&
+    quote.premarketClose !== null &&
+    quote.premarketClose >= card.target2r
+  ) {
+    return `premarket ${quote.premarketClose.toFixed(2)} already at the upper band ${card.target2r.toFixed(2)}`;
+  }
+
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
   if (
     !isElastic &&

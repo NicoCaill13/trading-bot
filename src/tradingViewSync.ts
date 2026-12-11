@@ -383,6 +383,10 @@ export function buildLevelsPineScript(cards: readonly StudyCard[]): string {
     '                string title = array.get(parts, 2)',
     '                if not na(usdPrice)',
     '                    addLevel(usdPrice, fxRate, col, title)',
+    '',
+    // TradingView rejects a script with no plot/line/label output at compile time.
+    // Keep a hidden series so an empty day (no published cards) still compiles.
+    'plot(na, title="", display=display.none)',
   ];
 
   return `${lines.join('\n')}\n`;

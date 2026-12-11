@@ -160,6 +160,7 @@ describe('TradingView symbol & Pine v6 generation', () => {
     const emptyCode = buildLevelsPineScript([]);
     assert.match(emptyCode, /^string rawSpec = ""$/m);
     assert.doesNotMatch(emptyCode, /switch syminfo\.ticker/);
+    assert.match(emptyCode, /plot\(na, title="", display=display\.none\)/);
 
     assert.equal(computePineHash(code), computePineHash(buildLevelsPineScript([box, crox, be])));
   });

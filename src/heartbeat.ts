@@ -20,10 +20,6 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
-function isOptionalNullableString(value: unknown): boolean {
-  return value === undefined || isNullableString(value);
-}
-
 /**
  * Structural validation of an untrusted file. A partially written or
  * schema-drifted snapshot must be treated as "no heartbeat" rather than

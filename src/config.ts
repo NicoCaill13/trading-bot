@@ -22,7 +22,6 @@ const config = {
      * 15 minutes. One extra minute absorbs clock skew.
      */
     sipDelayMs: parseIntEnv('SIP_DELAY_MS', 16 * 60_000),
-    paper: true as const,
   },
 
   /**
@@ -32,7 +31,6 @@ const config = {
   screener: {
     minClosePrice: parseFloatEnv('MIN_CLOSE_PRICE', 5),
     maxClosePrice: parseFloatEnv('MAX_CLOSE_PRICE', 100),
-    eveningScreenerEnabled: process.env.EVENING_SCREENER_ENABLED !== 'false',
   },
 
   premarket: {
@@ -56,8 +54,6 @@ const config = {
      */
     screenerHour: 16,
     screenerMinute: 30,
-    preMarketHour: parseIntEnv('PREMARKET_HOUR', 9),
-    preMarketMinute: parseIntEnv('PREMARKET_MINUTE', 15),
   },
 
   universe: {
@@ -202,11 +198,9 @@ const config = {
     capitalUsd: parseFloatEnv('REFERENCE_CAPITAL_USD', 100_000),
     riskPerTradePct: parseFloatEnv('REFERENCE_RISK_PCT', 0.01),
     maxPositionPct: parseFloatEnv('REFERENCE_MAX_POSITION_PCT', 0.20),
-    minRiskRewardRatio: 2,
   },
 
   sentiment: {
-    enabled: process.env.SENTIMENT_FILTER_ENABLED === 'true',
     lookbackHours: parseIntEnv('SENTIMENT_LOOKBACK_HOURS', 48),
     maxHeadlinesPerSymbol: parseIntEnv('SENTIMENT_MAX_HEADLINES', 25),
     fetchConcurrency: parseIntEnv('SENTIMENT_FETCH_CONCURRENCY', 5),

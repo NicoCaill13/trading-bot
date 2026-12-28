@@ -21,11 +21,6 @@ export interface DailyBar {
   v: number;
 }
 
-export interface DailyLiquidity {
-  previousClose: number;
-  previousVolume: number;
-}
-
 const SYMBOL_BATCH_SIZE = 800;
 
 export async function fetchDailyBars(
@@ -71,33 +66,4 @@ export async function fetchDailyBars(
       await onSymbol(symbol, list);
     }
   }
-}
-
-/**
- * Last completed daily bar strictly before `cutoff`. Used as previous-session
- * close and volume for the 09:15 pool.
- */
-export function lastDailyBefore(
-  bars: readonly DailyBar[],
-  cutoffMs: number,
-): DailyLiquidity | null {
-  let found: DailyBar | null = null;
-  for (const bar of [...bars].sort((a, b) => Date.parse(a.t) - Date.parse(b.t))) {
-    if (Date.parse(bar.t) >= cutoffMs) break;
-    found = bar;
-  }
-  if (found === null || !(found.c > 0) || !(found.v > 0)) return null;
-  return { previousClose: found.c, previousVolume: found.v };
-}
-
-export function dailyLiquidityBySymbol(
-  barsBySymbol: ReadonlyMap<string, DailyBar[]>,
-  cutoffMs: number,
-): Map<string, DailyLiquidity> {
-  const out = new Map<string, DailyLiquidity>();
-  for (const [symbol, bars] of barsBySymbol) {
-    const liq = lastDailyBefore(bars, cutoffMs);
-    if (liq !== null) out.set(symbol, liq);
-  }
-  return out;
 }

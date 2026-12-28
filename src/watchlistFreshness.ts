@@ -15,13 +15,6 @@ export interface RequiredWatchlistDayInput {
   screenerMinutes: number;
   /** Last Alpaca trading day strictly before `todayNy`. */
   previousTradingDay: string | null;
-  /**
-   * Core evening path uses the previous session until 20:00.
-   * Hyper-Growth (false): no valid list until the 09:15 pre-market scan, then today.
-   */
-  eveningScreenerEnabled?: boolean;
-  /** Minutes since midnight of the pre-market scan. Ignored when evening is on. */
-  preMarketMinutes?: number;
 }
 
 /**
@@ -35,27 +28,8 @@ export interface RequiredWatchlistDayInput {
 export function resolveRequiredWatchlistTradingDay(
   input: RequiredWatchlistDayInput,
 ): string | null {
-  if (input.eveningScreenerEnabled === false) {
-    if (!input.todayIsTrading) return null;
-    const preMarket = input.preMarketMinutes ?? 9 * 60 + 15;
-    if (input.minutesSinceMidnight < preMarket) return null;
-    return input.todayNy;
-  }
-
   if (input.todayIsTrading && input.minutesSinceMidnight >= input.screenerMinutes) {
     return input.todayNy;
   }
   return input.previousTradingDay;
-}
-
-export function isWatchlistCurrent(
-  watchlist: { tradingDay?: string; symbols: readonly unknown[] } | null,
-  requiredTradingDay: string | null,
-): boolean {
-  if (watchlist === null || watchlist.symbols.length === 0) return false;
-  if (requiredTradingDay === null) return false;
-  if (typeof watchlist.tradingDay !== 'string' || watchlist.tradingDay.length === 0) {
-    return false;
-  }
-  return watchlist.tradingDay === requiredTradingDay;
 }

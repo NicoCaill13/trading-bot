@@ -2,13 +2,8 @@
  * Lightweight lexicon sentiment + bullish catalyst gate (#21).
  * Pure classification — news I/O lives behind NewsProvider.
  */
-import config from './config';
-import { createLogger } from './logger';
-import { toErrorMessage } from './utils';
-import type { NewsProvider, NewsHeadline } from './newsProvider';
-import type { NewsSentiment, WatchlistSymbol } from './types';
-
-const log = createLogger('SENTIMENT');
+import type { NewsHeadline } from './newsProvider';
+import type { NewsSentiment } from './types';
 
 const BULLISH_TERMS = [
   'upgrade',
@@ -197,86 +192,4 @@ export function assessStrictBullishCatalyst(
   }
 
   return base;
-}
-
-export function isSentimentFilterActive(): boolean {
-  return config.sentiment.enabled;
-}
-
-async function mapConcurrent<T, R>(
-  items: T[],
-  fn: (item: T) => Promise<R>,
-  concurrency: number,
-): Promise<R[]> {
-  const results: R[] = [];
-  for (let i = 0; i < items.length; i += concurrency) {
-    const batch = items.slice(i, i + concurrency);
-    const batchResults = await Promise.all(batch.map(fn));
-    results.push(...batchResults);
-  }
-  return results;
-}
-
-/**
- * When SENTIMENT_FILTER_ENABLED: keep only symbols with ≥1 BULLISH headline
- * in the lookback window; enrich catalyst fields. When disabled: passthrough.
- */
-export async function filterWatchlistByBullishCatalyst(
-  entries: readonly WatchlistSymbol[],
-  provider: NewsProvider,
-): Promise<WatchlistSymbol[]> {
-  if (!config.sentiment.enabled) {
-    return [...entries];
-  }
-
-  if (entries.length === 0) return [];
-
-  const lookbackMs = config.sentiment.lookbackHours * 60 * 60 * 1000;
-  const end = new Date();
-  const start = new Date(end.getTime() - lookbackMs);
-  const concurrency = config.sentiment.fetchConcurrency;
-
-  log.info(
-    `Catalyst gate on ${entries.length} symbol(s) — ` +
-      `lookback ${config.sentiment.lookbackHours}h, concurrency ${concurrency}`,
-  );
-
-  const assessed = await mapConcurrent(
-    [...entries],
-    async (entry): Promise<WatchlistSymbol | null> => {
-      try {
-        const headlines = await provider.getHeadlines(entry.symbol, start, end);
-        const result = assessBullishCatalyst(headlines);
-        if (!result.passes) {
-          log.info(
-            `${entry.symbol} REJECTED — no BULLISH catalyst ` +
-              `(headlines=${result.headlineCount}, sentiment=${result.sentiment})`,
-          );
-          return null;
-        }
-        log.info(
-          `${entry.symbol} PASS — BULLISH catalyst score=${result.catalystScore} ` +
-            `| "${(result.catalystHeadline ?? '').slice(0, 80)}"`,
-        );
-        return {
-          ...entry,
-          sentiment: result.sentiment,
-          catalystScore: result.catalystScore,
-          catalystHeadline: result.catalystHeadline ?? undefined,
-        };
-      } catch (err: unknown) {
-        log.warn(
-          `${entry.symbol} REJECTED — news fetch failed: ${toErrorMessage(err)}`,
-        );
-        return null;
-      }
-    },
-    concurrency,
-  );
-
-  const kept = assessed.filter((e): e is WatchlistSymbol => e !== null);
-  log.info(
-    `Catalyst gate retained ${kept.length}/${entries.length} symbol(s)`,
-  );
-  return kept;
 }

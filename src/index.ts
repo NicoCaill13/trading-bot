@@ -3,6 +3,7 @@ import { createHeartbeatWriter } from './heartbeat';
 import { createLogger } from './logger';
 import { isTradingDay } from './marketCalendar';
 import { alertCritical } from './notifier';
+import { runScheduledScan } from './scheduledScan';
 import { runSwingScan } from './screener';
 import type { HeartbeatSnapshot, SessionPhase } from './types';
 import {
@@ -14,6 +15,9 @@ import {
 } from './utils';
 
 const log = createLogger('SYSTEM');
+
+const MAX_SCAN_ATTEMPTS = 3;
+const SCAN_RETRY_DELAY_MS = 5 * 60_000;
 
 interface RuntimeState {
   startedAt: string;
@@ -128,30 +132,26 @@ async function main(): Promise<void> {
     log.info(`Next scan at ${when.toISOString()} (in ${Math.round(waitMs / 60000)} min)`);
     await sleep(waitMs);
 
-    const trading = await isTradingDay();
-    state.tradingDay = trading;
-    if (!trading) {
-      setPhase('non_trading_day');
-      log.info(`Market closed on ${estCalendarDayKey(getESTDate())} — scan skipped`);
-      setPhase('idle');
-      await sleep(60_000);
-      continue;
-    }
-
-    const maxAttempts = 3;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        await scan(null);
-        break;
-      } catch (err) {
+    const outcome = await runScheduledScan({
+      isTradingDay: () => isTradingDay(),
+      scan: () => scan(null),
+      onTradingDay: tradingDay => {
+        state.tradingDay = tradingDay;
+      },
+      onFailure: async (err, attempt) => {
         const message = toErrorMessage(err);
-        log.error(message);
-        await alertCritical('Radar swing', message);
+        log.error(`Scan attempt ${attempt}/${MAX_SCAN_ATTEMPTS} failed: ${message}`);
         setPhase('idle');
-        if (attempt === maxAttempts) break;
-        log.info(`Scan failed (attempt ${attempt}/${maxAttempts}), retrying in 5 min`);
-        await sleep(5 * 60_000);
-      }
+        await alertCritical('Radar swing', message);
+      },
+      waitBeforeRetry: () => {
+        log.info('Retrying in 5 min');
+        return sleep(SCAN_RETRY_DELAY_MS);
+      },
+      maxAttempts: MAX_SCAN_ATTEMPTS,
+    });
+    if (outcome === 'market_closed') {
+      log.info(`Market closed on ${estCalendarDayKey(getESTDate())} — scan skipped`);
     }
   }
 }

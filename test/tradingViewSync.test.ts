@@ -9,6 +9,7 @@ import {
   parseMcpHttpBody,
   parseWatchlistSymbols,
   planWatchlistDiff,
+  reviewPublishedCards,
   syncTradingViewStudyList,
   toTradingViewSymbol,
   writeSecretJsonAtomic,
@@ -271,6 +272,46 @@ describe('syncTradingViewStudyList', () => {
 
     return { dir, cfg, creds };
   }
+
+  it('compares the stop of the previous sync on the scale left by a later split', async () => {
+    const { dir, cfg } = await makeTempEnv();
+    const quote = { 'NYSE:BOX': { close: 45.67, low: 43, premarket_close: null } };
+    const fetchFn: FetchLike = async (_url, init) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { id?: number; method: string };
+      if (payload.method === 'notifications/initialized') return new Response('', { status: 202 });
+      const result = payload.method === 'initialize'
+        ? { protocolVersion: '2025-03-26', capabilities: {} }
+        : { content: [{ type: 'text', text: JSON.stringify({ success: true, data: quote }) }] };
+      return Response.json({ jsonrpc: '2.0', id: payload.id, result });
+    };
+    const review = (exDate: string) => reviewPublishedCards(
+      [makeCard()],
+      cfg,
+      0.05,
+      { getSplits: symbol => (symbol === 'BOX' ? [{ symbol, exDate, ratio: 10 }] : []) },
+      { fetchFn, nowMs: () => 1_700_000_000_000, log: silentLog },
+    );
+
+    try {
+      await fs.writeFile(cfg.statePath, JSON.stringify({
+        pineScriptId: cfg.pineScriptId,
+        pineHash: 'hash',
+        lastSyncedTradingDay: '2026-11-27',
+        updatedAt: '2026-11-30T13:05:00.000Z',
+        publishedStops: [{ symbol: 'NYSE:BOX', stop: 420 }],
+      }));
+
+      const afterSplit = await review('2026-12-01');
+      assert.equal(afterSplit.error, null);
+      assert.equal(afterSplit.cards.length, 1);
+
+      const alreadyApplied = await review('2026-11-30');
+      assert.equal(alreadyApplied.error, null);
+      assert.match(alreadyApplied.rejected[0]?.reason ?? '', /previous invalidation 420.00/);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it('removes live symbols that are no longer published and only re-reads on the next scan', async () => {
     const { dir, cfg } = await makeTempEnv();

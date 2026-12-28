@@ -66,20 +66,20 @@ export function judgeCardQuote(
   if (quote === undefined) return null;
 
   if (previousStop !== null && quote.low !== null && stopWasPierced(quote.low, previousStop)) {
-    return `low ${quote.low.toFixed(2)} through previous stop ${previousStop.toFixed(2)}`;
+    return `low ${quote.low.toFixed(2)} through previous invalidation ${previousStop.toFixed(2)}`;
   }
   if (quote.premarketClose !== null && quote.premarketClose <= card.stop) {
-    return `premarket ${quote.premarketClose.toFixed(2)} <= stop ${card.stop.toFixed(2)}`;
+    return `premarket ${quote.premarketClose.toFixed(2)} <= invalidation ${card.stop.toFixed(2)}`;
   }
   if (
     quote.close !== null &&
     quote.close <= card.stop &&
     Math.abs(quote.close - card.close) > Math.max(0.01, card.close * 0.002)
   ) {
-    return `last ${quote.close.toFixed(2)} <= stop ${card.stop.toFixed(2)}`;
+    return `last ${quote.close.toFixed(2)} <= invalidation ${card.stop.toFixed(2)}`;
   }
   if (quote.low !== null && stopWasPierced(quote.low, card.stop)) {
-    return `low ${quote.low.toFixed(2)} through stop ${card.stop.toFixed(2)}`;
+    return `low ${quote.low.toFixed(2)} through invalidation ${card.stop.toFixed(2)}`;
   }
 
   if (
@@ -97,7 +97,7 @@ export function judgeCardQuote(
     quote.premarketClose !== null &&
     quote.premarketClose > card.entry * (1 + maxExtensionPct)
   ) {
-    return `premarket ${quote.premarketClose.toFixed(2)} extended past entry ${card.entry.toFixed(2)}`;
+    return `premarket ${quote.premarketClose.toFixed(2)} extended past close ${card.entry.toFixed(2)}`;
   }
   return null;
 }

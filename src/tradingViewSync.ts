@@ -3,9 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson, writeJsonAtomic } from './jsonStore';
 import { createLogger } from './logger';
+import { rescalePrice, type SplitIndex } from './corporateActions';
 import { judgeCardQuote, parseSymbolQuoteBatch, type QuoteRejection } from './quoteGate';
 import type { Logger, StudyCard, SwingStudyReport } from './types';
-import { toErrorMessage } from './utils';
+import { estCalendarDayKey, toErrorMessage, toESTDate } from './utils';
 
 const defaultLog = createLogger('TV_SYNC');
 
@@ -1108,6 +1109,12 @@ export async function syncTradingViewStudyList(
   }
 }
 
+/** NY day a state file was written on, which is the price scale of its levels. */
+function nyDayOf(isoInstant: string): string | null {
+  const parsed = new Date(isoInstant);
+  return Number.isNaN(parsed.getTime()) ? null : estCalendarDayKey(toESTDate(parsed));
+}
+
 const QUOTE_COLUMNS = ['close', 'low', 'premarket_close'];
 
 /**
@@ -1119,6 +1126,7 @@ export async function reviewPublishedCards(
   cards: readonly StudyCard[],
   cfg: TradingViewSyncConfig,
   maxExtensionPct: number,
+  splits: Pick<SplitIndex, 'getSplits'>,
   deps: TradingViewSyncDeps = {},
 ): Promise<{ cards: StudyCard[]; rejected: QuoteRejection[]; error: string | null }> {
   const keptAll = cards.slice();
@@ -1135,6 +1143,7 @@ export async function reviewPublishedCards(
     const previousStops = new Map(
       (previous?.publishedStops ?? []).map(item => [item.symbol, item.stop]),
     );
+    const previousDay = nyDayOf(previous?.updatedAt ?? '') ?? previous?.lastSyncedTradingDay ?? '';
 
     const rawCreds = await readJson(cfg.oauthPath);
     let creds = parseOAuthCredentials(rawCreds);
@@ -1172,10 +1181,13 @@ export async function reviewPublishedCards(
     const rejected: QuoteRejection[] = [];
     for (const card of cards) {
       const symbol = toTradingViewSymbol(card.exchange, card.symbol);
+      const previousStop = previousStops.get(symbol);
       const reason = judgeCardQuote(
         card,
         quotes.get(symbol),
-        previousStops.get(symbol) ?? null,
+        previousStop === undefined
+          ? null
+          : rescalePrice(previousStop, previousDay, splits.getSplits(card.symbol)),
         maxExtensionPct,
       );
       if (reason === null) kept.push(card);

@@ -1,5 +1,6 @@
-import Alpaca from '@alpacahq/alpaca-trade-api';
+// Keep config first: the SDK loads `.env` on import and would bypass ENV_FILE.
 import config from './config';
+import Alpaca from '@alpacahq/alpaca-trade-api';
 
 /**
  * Shared Alpaca client singleton — single configuration point for the entire bot.

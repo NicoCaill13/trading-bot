@@ -50,6 +50,16 @@ export type CorporateActionsFetcher = (url: string) => Promise<CorporateActionsR
 // Adjustment
 // ---------------------------------------------------------------------------
 
+/** Events after `day`: the ones a level or a series dated `day` does not reflect yet. */
+export function splitsAfter(splits: readonly SplitEvent[], day: string): SplitEvent[] {
+  return splits.filter(split => split.exDate > day);
+}
+
+/** Moves a price quoted on `day` onto the scale left by every later event. */
+export function rescalePrice(price: number, day: string, splits: readonly SplitEvent[]): number {
+  return splitsAfter(splits, day).reduce((scaled, split) => scaled / split.ratio, price);
+}
+
 function scaleBar(bar: AlpacaBar, factor: number): AlpacaBar {
   return {
     ...bar,

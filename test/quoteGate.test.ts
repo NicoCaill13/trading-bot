@@ -57,13 +57,13 @@ describe('judgeCardQuote', () => {
 
   it('rejects a low that trades through the stop just computed', () => {
     const quote: QuoteSnapshot = { close: 22.62, low: 21.82, premarketClose: null };
-    assert.match(judgeCardQuote(card(), quote, null, 0.05) ?? '', /through stop 21.98/);
+    assert.match(judgeCardQuote(card(), quote, null, 0.05) ?? '', /through invalidation 21.98/);
   });
 
   it('rejects a later low that trades through the stop published yesterday', () => {
     const quote: QuoteSnapshot = { close: 22.1, low: 21.82, premarketClose: null };
     const next = card({ close: 22.1, stop: 21.82, entry: 22.1 });
-    assert.match(judgeCardQuote(next, quote, 21.98, 0.05) ?? '', /previous stop 21.98/);
+    assert.match(judgeCardQuote(next, quote, 21.98, 0.05) ?? '', /previous invalidation 21.98/);
   });
 
   it('rejects a premarket gap through the stop', () => {
@@ -82,7 +82,7 @@ describe('judgeCardQuote', () => {
       stop: 96.43,
     });
     const quote: QuoteSnapshot = { close: 99.59, low: 98.7, premarketClose: 106 };
-    assert.match(judgeCardQuote(trend, quote, null, 0.05) ?? '', /extended past entry/);
+    assert.match(judgeCardQuote(trend, quote, null, 0.05) ?? '', /extended past close 99.59/);
   });
 
   it('does not reject an elastic bounce for being extended', () => {

@@ -52,9 +52,17 @@ async function getJson(url: string): Promise<Record<string, unknown>> {
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     await throttle();
-    const res = await fetch(url, { headers: authHeaders() });
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: authHeaders() });
+    } catch (err) {
+      if (attempt === MAX_ATTEMPTS) throw err;
+      await sleep(backoffMs);
+      backoffMs = Math.min(backoffMs * 2, 30_000);
+      continue;
+    }
 
-    if (res.status === 429) {
+    if (res.status === 429 || res.status >= 500) {
       const retryAfter = Number(res.headers.get('retry-after'));
       await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : backoffMs);
       backoffMs = Math.min(backoffMs * 2, 30_000);
@@ -66,7 +74,7 @@ async function getJson(url: string): Promise<Record<string, unknown>> {
     return (await res.json()) as Record<string, unknown>;
   }
 
-  throw new Error(`rate limited after ${MAX_ATTEMPTS} attempts: ${url}`);
+  throw new Error(`gave up after ${MAX_ATTEMPTS} attempts: ${url}`);
 }
 
 export async function fetchDailyBars(

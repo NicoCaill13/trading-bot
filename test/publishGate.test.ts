@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluatePublishCandidate } from '../src/screener';
+import { evaluatePublishCandidate } from '../src/signalEngine';
 import type { PriceBar, SwingSetup } from '../src/types';
 
 const bars: PriceBar[] = Array.from({ length: 260 }, () => ({

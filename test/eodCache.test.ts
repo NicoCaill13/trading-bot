@@ -94,6 +94,15 @@ describe('eodCache', () => {
     assert.equal(await readEodBars(TRADING_DAY, 'TEST', START_DAY, 'own'), null);
   });
 
+  it('misses on a record written before the dividend fix', async () => {
+    await writeEodBars(TRADING_DAY, 'TEST', START_DAY, 'own', BARS);
+    const recordPath = path.resolve(config.paths.eodCache, TRADING_DAY, 'TEST.json');
+    const { revision: _revision, ...legacy } = JSON.parse(await fs.readFile(recordPath, 'utf8'));
+    await fs.writeFile(recordPath, JSON.stringify(legacy));
+
+    assert.equal(await readEodBars(TRADING_DAY, 'TEST', START_DAY, 'own'), null);
+  });
+
   it('leaves no temporary file behind', async () => {
     await writeEodBars(TRADING_DAY, 'TEST', START_DAY, 'own', BARS);
     const entries = await fs.readdir(path.resolve(config.paths.eodCache, TRADING_DAY));

@@ -8,8 +8,8 @@ import { createLogger } from '../src/logger';
 import {
   writeSecretJsonAtomic,
   type TradingViewOAuthCredentials,
-} from '../src/tradingViewSync';
-import { escapeHtml, toErrorMessage } from '../src/utils';
+} from '../src/tradingView/oauth';
+import { escapeHtml, isRecord, toErrorMessage } from '../src/utils';
 
 const log = createLogger('TV_AUTH');
 const AUTH_TIMEOUT_MS = 5 * 60_000;
@@ -23,10 +23,6 @@ interface OAuthMetadata {
 interface DynamicClientRegistration {
   clientId: string;
   clientSecret?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function base64Url(buffer: Buffer): string {

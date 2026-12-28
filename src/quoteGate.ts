@@ -1,4 +1,5 @@
 import type { StudyCard } from './types';
+import { isRecord } from './utils';
 
 export interface QuoteSnapshot {
   close: number | null;
@@ -13,10 +14,6 @@ export interface QuoteRejection {
 
 function readNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function stopWasPierced(low: number, stop: number): boolean {

@@ -21,7 +21,7 @@ import { assignRsRatings, distanceFromHigh52w, momentumScore } from './relativeS
 import { computeAdrPct, passesAdrGate } from './screenerMath';
 import { buildTheoreticalPlan } from './swingScoring';
 import { tradeRepublicRejection } from './tradeRepublic';
-import { toTradingViewSymbol } from './tradingViewSync';
+import { toTradingViewSymbol } from './tradingView/watchlist';
 import { assessTrendTemplate } from './trendTemplate';
 import {
   aggregateWeeklyBars,

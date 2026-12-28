@@ -63,4 +63,6 @@ npm run typecheck:all
 | `src/patterns/` | VCP, tasse, drapeau, base, spring, ETEI, episodic pivot |
 | `src/swingScoring.ts` | Niveaux théoriques utilisés par les filtres |
 | `src/reportFormatter.ts` | Markdown et alerte |
+| `src/tradingViewSync.ts` | Synchronisation TradingView et contrôle des cours |
+| `src/tradingView/` | OAuth, session MCP, watchlists, script Pine, état local |
 | `scripts/study*.ts` | Études déjà menées, inchangées dans leur conclusion |

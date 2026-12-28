@@ -104,8 +104,8 @@ export function formatSwingReport(report: SwingStudyReport): string {
   lines.push('');
   lines.push(
     `Lecture combinée : **${STATUS_LABEL[report.combinedStatus]}**. ` +
-    `Exposition indicative Tendance : **${report.recommendedExposurePct} %**. ` +
-    'En correction le radar continue de lister les bases Phase 2 à titre d\'observation et active la piste Rebonds Élastiques.',
+    `Exposition indicative : **${report.recommendedExposurePct} %**. ` +
+    'À 0 % le radar ne publie aucune fiche : cash. Un ticket publié a un stop de 3 % à 7 %, un objectif d\'au moins 12 %, et paie 1 € par ordre.',
   );
   lines.push('');
   for (const regime of report.regimes) {
@@ -185,8 +185,13 @@ export function formatSwingAlert(report: SwingStudyReport): string {
   const elasticCount = report.cards.length - trendCount;
   const header =
     `${STATUS_LABEL[report.combinedStatus]} — exposition ${report.recommendedExposurePct} %\n` +
-    `${report.cards.length} fiche(s) (Séance: ${trendCount} | Élastique: ${elasticCount})`;
-  if (report.cards.length === 0) return header;
+    `${report.cards.length} fiche(s) (Swing: ${trendCount} | Élastique: ${elasticCount})`;
+  if (report.cards.length === 0) {
+    if (report.recommendedExposurePct === 0) {
+      return `${header}\nCash. 1 € par ordre : aucune fiche tant que l'exposition est à 0 %.`;
+    }
+    return header;
+  }
 
   const top = report.cards.slice(0, 10).map(card => {
     const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';

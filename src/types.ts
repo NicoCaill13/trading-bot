@@ -228,6 +228,7 @@ export interface FunnelStats {
   sameDayCandidates?: number;
   rejectedOverheadSupply: number;
   rejectedWideRisk: number;
+  rejectedBroker?: number;
   published: number;
 }
 

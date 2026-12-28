@@ -61,7 +61,7 @@ const config = {
   },
 
   universe: {
-    minClosePrice: parseFloatEnv('SWING_MIN_PRICE', 10),
+    minClosePrice: parseFloatEnv('SWING_MIN_PRICE', 15),
     minDollarVolume: parseFloatEnv('SWING_MIN_DOLLAR_VOLUME', 20_000_000),
     dollarVolumeDays: parseIntEnv('SWING_DOLLAR_VOLUME_DAYS', 20),
     minAdrPct: parseFloatEnv('SWING_MIN_ADR_PCT', 3.0),
@@ -161,7 +161,7 @@ const config = {
   },
 
   elasticBounce: {
-    minPrice: parseFloatEnv('ELASTIC_MIN_PRICE', 12),
+    minPrice: parseFloatEnv('ELASTIC_MIN_PRICE', 15),
     minDollarVolume: parseFloatEnv('ELASTIC_MIN_DOLLAR_VOLUME', 40_000_000),
     minAdrPct: parseFloatEnv('ELASTIC_MIN_ADR_PCT', 4.5),
     sma200Period: 200,
@@ -177,9 +177,9 @@ const config = {
     rvolAvgDays: 14,
     baseMaxRiskPct: 0.11,
     adrRiskMultiple: 1.6,
-    minRiskPct: 0.015,
-    minUpsidePct: 0.025,
-    minRewardRisk: 0.5,
+    minRiskPct: 0.03,
+    minUpsidePct: 0.12,
+    minRewardRisk: 2,
     maxPublished: parseIntEnv('ELASTIC_MAX_CARDS', 8),
   },
 
@@ -189,6 +189,17 @@ const config = {
     rvolAvgDays: 50,
     minCloseLocation: 0.65,
     newsLookbackHours: parseIntEnv('SENTIMENT_LOOKBACK_HOURS', 48),
+  },
+
+  tradeRepublic: {
+    feePerOrderEur: 1,
+    ordersPerRoundTrip: 2,
+    minTicketEur: 90,
+    minNetFeeMultiple: 3,
+    minUpsidePct: 0.12,
+    minRiskPct: 0.03,
+    maxRiskPct: 0.07,
+    minRewardRisk: 2,
   },
 
   referenceSizing: {

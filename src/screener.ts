@@ -29,6 +29,7 @@ import type { PivotStateOpts } from './patterns/bars';
 import type { VcpOpts } from './patterns/vcp';
 import { assignRsRatings, distanceFromHigh52w, momentumScore } from './relativeStrength';
 import { formatSwingAlert, formatSwingReport } from './reportFormatter';
+import { tradeRepublicRejection } from './tradeRepublic';
 import { computeAdrPct, isAllowedExchange, isEtfLikeProduct, passesAdrGate } from './screenerMath';
 import { assessStrictBullishCatalyst } from './sentiment';
 import { buildTheoreticalPlan, scoreSetup } from './swingScoring';
@@ -321,6 +322,7 @@ function emptyFunnel(universe: number): FunnelStats {
     sameDayCandidates: 0,
     rejectedOverheadSupply: 0,
     rejectedWideRisk: 0,
+    rejectedBroker: 0,
     published: 0,
   };
 }
@@ -332,7 +334,7 @@ interface Draft {
 
 type PublishOutcome =
   | { ok: true; draft: Draft }
-  | { ok: false; reason: 'wide_risk' | 'overhead_supply' };
+  | { ok: false; reason: 'wide_risk' | 'overhead_supply' | 'broker' };
 
 function evaluatePublishCandidate(
   symbol: string,
@@ -367,6 +369,10 @@ function evaluatePublishCandidate(
       );
   if (plan === null || plan.riskPct > maxRiskAllowed) {
     return { ok: false, reason: 'wide_risk' };
+  }
+  const brokerReason = tradeRepublicRejection(plan, config.tradeRepublic);
+  if (brokerReason !== null) {
+    return { ok: false, reason: 'broker' };
   }
 
   const clearance = weekly
@@ -447,10 +453,11 @@ function evaluatePublishCandidate(
 }
 
 function recordRejection(
-  reason: 'wide_risk' | 'overhead_supply',
+  reason: 'wide_risk' | 'overhead_supply' | 'broker',
   funnel: FunnelStats,
 ): void {
   if (reason === 'wide_risk') funnel.rejectedWideRisk++;
+  else if (reason === 'broker') funnel.rejectedBroker = (funnel.rejectedBroker ?? 0) + 1;
   else funnel.rejectedOverheadSupply++;
 }
 
@@ -601,12 +608,36 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       if (weekly !== null && weekly.stage === 'STAGE_2') {
         funnel.weeklyTrendPass++;
         const setups = detectChartSetups(entry.bars);
-        if (setups.length > 0) funnel.chartSetups++;
+        if (setups.length > 0) {
+          funnel.chartSetups++;
+          const exchange = exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ';
+          let accepted: Draft | null = null;
+          let firstRejection: 'wide_risk' | 'overhead_supply' | 'broker' = 'wide_risk';
+          for (let idx = 0; idx < setups.length; idx++) {
+            const outcome = evaluatePublishCandidate(
+              entry.symbol,
+              exchange,
+              entry.bars,
+              weekly,
+              setups[idx],
+              rs,
+              adr,
+            );
+            if (outcome.ok) {
+              accepted = outcome.draft;
+              break;
+            }
+            if (idx === 0) firstRejection = outcome.reason;
+          }
+          if (accepted !== null) drafts.push(accepted);
+          else recordRejection(firstRejection, funnel);
+        }
       }
     }
 
-    // The published long is the same-day trip from the 20-day average to the
-    // upper Bollinger band on a Stage 2 leader (RS >= minRsRating).
+    // Same-day MM20 to upper-band trips are a zero-fee scalp. They stay in the
+    // funnel and are not published: a 0.8% stop and a 6% target do not survive
+    // a 1 EUR Trade Republic order.
     if (
       weekly !== null &&
       weekly.stage === 'STAGE_2' &&
@@ -616,17 +647,6 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       const session = detectSameDayBand(entry.bars, adr, config.sameDayBand);
       if (session !== null) {
         funnel.sameDayCandidates = (funnel.sameDayCandidates ?? 0) + 1;
-        const draft = tryPublish(
-          entry.symbol,
-          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
-          entry.bars,
-          weekly,
-          session,
-          rs,
-          adr,
-          funnel,
-        );
-        if (draft !== null) drafts.push(draft);
       }
     }
 
@@ -674,7 +694,11 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     .filter(card => card.track === 'ELASTIC_BOUNCE')
     .sort(byScore)
     .slice(0, config.elasticBounce.maxPublished);
-  const selected = [...trendCards, ...elasticCards];
+  let selected = [...trendCards, ...elasticCards];
+  if (combined.recommendedExposurePct === 0) {
+    log.info('Exposure 0% — cash, publishing no cards');
+    selected = [];
+  }
   let cards = selected;
   const quoteRejections: string[] = [];
   if (config.tradingView.enabled && asOfTradingDay === undefined && selected.length > 0) {

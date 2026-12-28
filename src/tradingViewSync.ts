@@ -83,7 +83,7 @@ export interface TradingViewSyncDeps {
   log?: Logger;
 }
 
-type PineColorToken = 'teal' | 'green' | 'aqua' | 'purple' | 'red' | 'orange';
+type PineColorToken = 'teal' | 'green' | 'purple' | 'red' | 'orange';
 
 interface PineLevel {
   price: number;
@@ -147,126 +147,27 @@ export function computePineHash(code: string): string {
   return crypto.createHash('sha256').update(code, 'utf8').digest('hex');
 }
 
+/** Observed levels only: no entry, no target. */
 function collectCardLevels(card: StudyCard): PineLevel[] {
-  if (card.pattern === 'SAME_DAY_BAND') {
-    return [
-      { price: roundPrice(card.entry), colorToken: 'teal', label: 'Entree MM20' },
-      { price: roundPrice(card.stop), colorToken: 'red', label: 'Stop' },
-      { price: roundPrice(card.target2r), colorToken: 'orange', label: 'BB haute' },
-    ];
-  }
-
-  const levels: PineLevel[] = [];
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
-  const entrySameAsPivot = Math.abs(card.entry - card.pivot) <= PRICE_MERGE_EPSILON;
-
-  if (entrySameAsPivot) {
-    levels.push({
-      price: roundPrice(card.entry),
-      colorToken: 'teal',
-      label: isElastic ? 'Entree' : 'Entree / pivot',
-    });
-    if (isElastic) {
-      if (card.weeklyBollingerLower !== null && card.weeklyBollingerLower !== undefined) {
-        levels.push({
-          price: roundPrice(card.weeklyBollingerLower),
-          colorToken: 'green',
-          label: 'Support BB W',
-        });
-      } else if (card.weeklySupport !== null) {
-        levels.push({
-          price: roundPrice(card.weeklySupport),
-          colorToken: 'green',
-          label: 'Support W',
-        });
-      }
-    } else if (
-      card.weeklySupport !== null &&
-      Math.abs(card.weeklySupport - card.entry) > PRICE_MERGE_EPSILON
-    ) {
-      levels.push({
-        price: roundPrice(card.weeklySupport),
-        colorToken: 'green',
-        label: 'Support W',
-      });
+  const levels: PineLevel[] = [];
+  const add = (
+    price: number | null | undefined,
+    colorToken: PineColorToken,
+    label: string,
+  ): void => {
+    if (price !== null && price !== undefined) {
+      levels.push({ price: roundPrice(price), colorToken, label });
     }
-  } else {
-    levels.push({
-      price: roundPrice(card.entry),
-      colorToken: 'teal',
-      label: 'Entree',
-    });
-    if (isElastic) {
-      if (card.weeklyBollingerLower !== null && card.weeklyBollingerLower !== undefined) {
-        levels.push({
-          price: roundPrice(card.weeklyBollingerLower),
-          colorToken: 'green',
-          label: 'Support BB W',
-        });
-      } else if (card.weeklySupport !== null) {
-        levels.push({
-          price: roundPrice(card.weeklySupport),
-          colorToken: 'green',
-          label: 'Support W',
-        });
-      }
-    } else if (
-      card.weeklySupport !== null &&
-      Math.abs(card.weeklySupport - card.pivot) <= PRICE_MERGE_EPSILON
-    ) {
-      levels.push({
-        price: roundPrice(card.pivot),
-        colorToken: 'green',
-        label: 'Support / pivot',
-      });
-    } else {
-      levels.push({
-        price: roundPrice(card.pivot),
-        colorToken: 'aqua',
-        label: 'Pivot',
-      });
-      if (card.weeklySupport !== null) {
-        levels.push({
-          price: roundPrice(card.weeklySupport),
-          colorToken: 'green',
-          label: 'Support W',
-        });
-      }
-    }
-  }
+  };
 
-  if (card.weeklyResistance !== null && (isElastic || !card.weeklyBlueSky)) {
-    levels.push({
-      price: roundPrice(card.weeklyResistance),
-      colorToken: 'purple',
-      label: 'Resistance W',
-    });
-  }
-
-  levels.push({
-    price: roundPrice(card.stop),
-    colorToken: 'red',
-    label: 'Stop',
-  });
-
-  if (isElastic) {
-    levels.push({
-      price: roundPrice(card.target2r),
-      colorToken: 'orange',
-      label: 'Sortie MM5',
-    });
-  } else {
-    levels.push({
-      price: roundPrice(card.target2r),
-      colorToken: 'orange',
-      label: 'Sortie 2R',
-    });
-    levels.push({
-      price: roundPrice(card.target3r),
-      colorToken: 'orange',
-      label: 'Sortie 3R',
-    });
-  }
+  add(card.pivot, 'teal', isElastic ? 'Cloture reperee' : 'Pivot');
+  if (isElastic && card.weeklyBollingerLower != null) {
+    add(card.weeklyBollingerLower, 'green', 'Support BB W');
+  } else add(card.weeklySupport, 'green', 'Support W');
+  if (isElastic || !card.weeklyBlueSky) add(card.weeklyResistance, 'purple', 'Resistance W');
+  add(card.stop, 'red', 'Invalidation');
+  if (isElastic) add(card.sma5Daily, 'orange', 'MM5');
 
   return mergeCoincidentLevels(levels);
 }
@@ -275,7 +176,6 @@ const COLOR_PRIORITY: Record<PineColorToken, number> = {
   red: 6,
   teal: 5,
   orange: 4,
-  aqua: 3,
   green: 2,
   purple: 1,
 };
@@ -356,7 +256,6 @@ export function buildLevelsPineScript(cards: readonly StudyCard[]): string {
     '    switch token',
     '        "teal" => color.teal',
     '        "green" => color.green',
-    '        "aqua" => color.aqua',
     '        "purple" => color.purple',
     '        "red" => color.red',
     '        "orange" => color.orange',

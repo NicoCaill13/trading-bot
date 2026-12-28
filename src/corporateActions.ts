@@ -135,7 +135,7 @@ function parseRateSplits(entries: unknown[]): SplitEvent[] {
   return events;
 }
 
-/** A stock dividend of rate R hands out R extra shares, dividing price by 1 + R. */
+/** Alpaca quotes the total shares held after the event: a 5% stock dividend is 1.05. */
 function parseStockDividends(entries: unknown[]): SplitEvent[] {
   const events: SplitEvent[] = [];
   for (const entry of entries) {
@@ -145,7 +145,7 @@ function parseStockDividends(entries: unknown[]): SplitEvent[] {
     const exDate = asDay(record.ex_date);
     const rate = asPositiveNumber(record.rate);
     if (symbol === null || exDate === null || rate === null) continue;
-    events.push({ symbol, exDate, ratio: 1 + rate });
+    events.push({ symbol, exDate, ratio: rate });
   }
   return events;
 }

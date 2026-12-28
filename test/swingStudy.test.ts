@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTheoreticalPlan, scoreSetup } from '../src/swingScoring';
+import { buildTheoreticalPlan } from '../src/swingScoring';
 import { formatSwingAlert, formatSwingReport } from '../src/reportFormatter';
 import type { SwingSetup, SwingStudyReport } from '../src/types';
 
@@ -14,27 +14,6 @@ const setup: SwingSetup = {
   volumeDryUpRatio: 0.4,
   contractionDepths: [0.2, 0.08, 0.04],
 };
-
-describe('scoreSetup', () => {
-  it('scores a tight leader above a nameless base', () => {
-    const strong = scoreSetup({
-      rsRating: 95,
-      setup,
-      riskPct: 0.04,
-      adrPct: 6,
-      distanceFromHigh52wPct: 0.05,
-    });
-    const weak = scoreSetup({
-      rsRating: 10,
-      setup: { ...setup, volumeDryUpRatio: 1.2, contractionDepths: [] },
-      riskPct: 0.07,
-      adrPct: 4,
-      distanceFromHigh52wPct: 0.24,
-    });
-    assert.ok(strong.masterScore > weak.masterScore);
-    assert.ok(strong.grade === 'A+' || strong.grade === 'A');
-  });
-});
 
 describe('buildTheoreticalPlan', () => {
   it('sizes from the pivot when the base has not broken out', () => {
@@ -92,16 +71,13 @@ describe('formatSwingReport', () => {
         exchange: 'NASDAQ',
         pattern: 'VCP',
         state: 'FORMING_AT_PIVOT',
-        grade: 'A',
-        masterScore: 72,
         close: 49,
         pivot: 50,
         stop: 47,
         riskPct: 0.06,
         entry: 50,
         target2r: 56,
-        target3r: 59,
-        referenceQty: 100,
+        dollarVolume: 50_000_000,
         rsRating: 88,
         adrPct: 5,
         rvol: 0.5,
@@ -130,10 +106,28 @@ describe('formatSwingReport', () => {
     assert.match(text, /Phase 2 \(avancée\)/);
     assert.match(text, /Voie libre \(Blue Sky\)/);
     assert.match(text, /aucun ordre/);
-    assert.doesNotMatch(text, /observation/i);
 
+    // Every regime: observation only, no score and nothing that reads like an order.
     const correction = { ...report, combinedStatus: 'CORRECTION' as const, recommendedExposurePct: 0 as const };
-    assert.match(formatSwingReport(correction), /ACME — A \(72\/100\) — observation/);
-    assert.match(formatSwingAlert(correction), /exposition 0 %\n1 fiche\(s\) en observation/);
+    const elastic = {
+      ...report,
+      cards: [{ ...report.cards[0], track: 'ELASTIC_BOUNCE' as const, pattern: 'ELASTIC_BOUNCE' as const }],
+    };
+    const capped = {
+      ...report,
+      cards: [{ ...report.cards[0], weeklyBlueSky: false, weeklyResistance: 53.9, roomToResistanceR: 1.3 }],
+    };
+    assert.match(formatSwingReport(capped), /Résistance 53\.90 \(10\.0 % au-dessus de la clôture\)/);
+    for (const variant of [report, correction, elastic, capped]) {
+      const sheet = formatSwingReport(variant);
+      const alert = formatSwingAlert(variant);
+      assert.match(sheet, /### 1\. ACME — observation/);
+      assert.match(sheet, /Invalidation : 47\.00 \(4\.1 % sous la clôture\)/);
+      assert.match(alert, /1 fiche\(s\) en observation/);
+      assert.match(alert, /ACME.* pivot 50\.00 invalidation 47\.00/);
+      for (const output of [sheet, alert]) {
+        assert.doesNotMatch(output, /\/100|entrée|sortie|objectif|\bstop\b|\dR\b|taille|exposition|achat/i);
+      }
+    }
   });
 });

@@ -12,6 +12,9 @@ const log = createLogger('EOD_CACHE');
 /** Newest trading-day directories kept on disk. Each full day is about 370 MB. */
 export const EOD_CACHE_KEEP_DAYS = 2;
 
+/** Bump when the adjustment maths change: 2 = stock dividend ratios fixed. */
+const ADJUSTMENT_REVISION = 2;
+
 let cacheWritesDisabled = false;
 let suppressedWriteFailures = 0;
 
@@ -47,6 +50,8 @@ export interface EodCacheRecord {
   /** Inclusive window start the series was fetched with (YYYY-MM-DD). */
   startDay: string;
   adjustment: SplitAdjustmentMode;
+  /** Absent on records written before revision 2. */
+  revision?: number;
   bars: AlpacaBar[];
 }
 
@@ -124,7 +129,11 @@ export async function readEodBars(
     log.warn(`${symbol}: cache entry failed validation, ignored (${recordPath})`);
     return null;
   }
-  if (parsed.startDay !== startDay || parsed.adjustment !== adjustment) return null;
+  if (
+    parsed.startDay !== startDay ||
+    parsed.adjustment !== adjustment ||
+    parsed.revision !== ADJUSTMENT_REVISION
+  ) return null;
 
   return parsed.bars;
 }
@@ -151,6 +160,7 @@ export async function writeEodBars(
     tradingDay,
     startDay,
     adjustment,
+    revision: ADJUSTMENT_REVISION,
     bars: [...bars],
   };
 

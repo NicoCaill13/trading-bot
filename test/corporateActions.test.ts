@@ -108,7 +108,7 @@ describe('parseCorporateActionsPage', () => {
           { symbol: 'MNTS', ex_date: '2023-08-24', new_rate: 1, old_rate: 50 },
         ],
         stock_dividends: [
-          { symbol: 'MSBC', ex_date: '2023-05-19', rate: 0.05 },
+          { symbol: 'MSBC', ex_date: '2023-05-19', rate: 1.05 },
         ],
       },
       next_page_token: null,

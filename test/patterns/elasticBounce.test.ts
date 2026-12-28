@@ -152,8 +152,7 @@ describe('detectElasticBounce', () => {
     assert.ok(last.close > (setup.sma200Daily ?? Infinity));
     assert.ok((setup.rsi2 ?? 100) <= opts.maxRsi2);
     assert.match(setup.thesis, /MM5/);
-    assert.match(setup.thesis, /5 séances/);
-    assert.doesNotMatch(setup.thesis, /3R/);
+    assert.doesNotMatch(setup.thesis, /sortie|stop|3R/i);
   });
 
   it('publishes a failed 20-day low even when RSI(2) is not extreme', () => {

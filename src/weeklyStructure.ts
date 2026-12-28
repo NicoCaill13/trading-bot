@@ -212,7 +212,10 @@ export function assessWeeklyStructure(
   }
 
   const rawHighs = highIdx.map(i => lookbackWeeks[i].high);
-  if (Number.isFinite(priorPeak52w) && priorPeak52w > 0) rawHighs.push(priorPeak52w);
+  // The peak is usually already a swing high: adding it twice would fake a second touch.
+  if (Number.isFinite(priorPeak52w) && priorPeak52w > 0 && !rawHighs.includes(priorPeak52w)) {
+    rawHighs.push(priorPeak52w);
+  }
   const rawLows = lowIdx.map(i => lookbackWeeks[i].low);
 
   // Polarity principle: broken weekly swing highs below price act as support,

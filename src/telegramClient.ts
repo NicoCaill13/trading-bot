@@ -10,6 +10,14 @@ import { toErrorMessage } from './utils';
 
 const TELEGRAM_TIMEOUT_MS = 8000;
 
+/**
+ * Messages are sent as HTML and Telegram rejects the whole message on a stray
+ * `<`. Every dynamic text placed around our own tags must go through here.
+ */
+export function escapeTelegramHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export interface TelegramCredentials {
   token: string | null;
   chatId: string | null;

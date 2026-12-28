@@ -1,7 +1,9 @@
 import https from 'https';
 import { URL } from 'url';
+import config from './config';
 import { createLogger } from './logger';
 import { sendTelegramAlert } from './notificationManager';
+import { escapeTelegramHtml } from './telegramClient';
 import type { DiscordField } from './types';
 
 const log = createLogger('NOTIFIER');
@@ -74,7 +76,7 @@ async function sendDiscord(
   color: ColorValue,
   fields: DiscordField[] = [],
 ): Promise<void> {
-  const url = process.env.DISCORD_WEBHOOK_URL;
+  const url = config.notify.discordWebhookUrl;
   if (!url) return;
   await postJson(url, {
     embeds: [{
@@ -88,6 +90,10 @@ async function sendDiscord(
   });
 }
 
+function telegramHtml(title: string, message: string): string {
+  return `<b>${escapeTelegramHtml(title)}</b>\n${escapeTelegramHtml(message)}`;
+}
+
 export async function alertInfo(
   title: string,
   message: string,
@@ -96,7 +102,7 @@ export async function alertInfo(
   log.info(`[NOTIFICATION] ${title} — ${message}`);
   await Promise.all([
     sendDiscord(title, message, COLOR.INFO, fields),
-    sendTelegramAlert(`<b>${title}</b>\n${message}`),
+    sendTelegramAlert(telegramHtml(title, message)),
   ]);
 }
 
@@ -108,6 +114,6 @@ export async function alertCritical(
   log.error(`[CRITICAL ALERT] ${title} — ${message}`);
   await Promise.all([
     sendDiscord(title, message, COLOR.CRITICAL, fields),
-    sendTelegramAlert(`<b>CRITICAL — ${title}</b>\n${message}`),
+    sendTelegramAlert(telegramHtml(`CRITICAL — ${title}`, message)),
   ]);
 }

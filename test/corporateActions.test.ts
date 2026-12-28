@@ -4,6 +4,7 @@ import {
   applySplits,
   loadSplitIndex,
   parseCorporateActionsPage,
+  rescalePrice,
   type CorporateActionsResponse,
   type SplitEvent,
 } from '../src/corporateActions';
@@ -208,5 +209,15 @@ describe('loadSplitIndex', () => {
     });
 
     assert.equal(index.mode, 'alpaca');
+  });
+});
+
+describe('rescalePrice', () => {
+  it('applies only the events after the day the price was quoted', () => {
+    const reverse: SplitEvent = { symbol: 'TEST', exDate: '2025-12-01', ratio: 0.5 };
+    const splits = [FORWARD_10_1, reverse];
+    assert.equal(rescalePrice(100, '2025-11-14', splits), 20);
+    assert.equal(rescalePrice(100, '2025-11-17', splits), 200);
+    assert.equal(rescalePrice(100, '2025-12-01', splits), 100);
   });
 });

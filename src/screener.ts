@@ -3,7 +3,7 @@ import path from 'path';
 import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
 import alpaca from './alpacaClient';
 import config from './config';
-import { applySplits, loadSplitIndex, type SplitIndex } from './corporateActions';
+import { applySplits, loadSplitIndex, splitsAfter, type SplitIndex } from './corporateActions';
 import { fetchDailyBars, type DailyBar } from './dailyBars';
 import {
   EOD_CACHE_KEEP_DAYS,
@@ -35,7 +35,7 @@ import {
   assessWeeklyStructure,
 } from './weeklyStructure';
 import { writeJsonAtomic } from './jsonStore';
-import { clampQueryEnd, estCalendarDayKey, nyWallTimeToUtc, toErrorMessage, toESTDate } from './utils';
+import { clampQueryEnd, estCalendarDayKey, getESTDate, nyWallTimeToUtc, toErrorMessage, toESTDate } from './utils';
 import type {
   DatedDailyBar,
   StudyCard,
@@ -114,7 +114,12 @@ function barSessionDay(timestamp: string): string {
   return estCalendarDayKey(toESTDate(new Date(timestamp)));
 }
 
-async function loadAdjustedSeries(
+/**
+ * Cached bars are on the scale of `tradingDay`, whatever the day they are read.
+ * Later events, such as a split effective on the morning of the scan, are
+ * applied in memory only.
+ */
+export async function loadAdjustedSeries(
   symbols: readonly string[],
   tradingDay: string,
   startDay: string,
@@ -126,7 +131,9 @@ async function loadAdjustedSeries(
 
   const remember = (symbol: string, bars: AlpacaBar[]): void => {
     if (bars.length === 0) return;
-    const kept = toDatedDailyBars(bars);
+    const kept = toDatedDailyBars(
+      applySplits(bars, splitsAfter(splits.getSplits(symbol), tradingDay)),
+    );
     if (!benchmarks.has(symbol) && !passesLiquidityGate(kept, tradingDay)) return;
     out.set(symbol, kept);
   };
@@ -169,7 +176,10 @@ async function loadAdjustedSeries(
         })
         .sort((a, b) => a.Timestamp.localeCompare(b.Timestamp));
       const adjusted = splits.mode === 'own'
-        ? applySplits(alpacaBars, splits.getSplits(symbol))
+        ? applySplits(
+            alpacaBars,
+            splits.getSplits(symbol).filter(split => split.exDate <= tradingDay),
+          )
         : alpacaBars;
       if (adjusted.length === 0) return;
       await writeEodBars(tradingDay, symbol, startDay, splits.mode, adjusted);
@@ -230,7 +240,9 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     ...config.universe.benchmarks,
     ...assets.map(asset => asset.symbol),
   ];
-  const splits = await loadSplitIndex(startDay, tradingDay);
+  // A replay stays on the scale of its own day; a live scan uses today's.
+  const scaleDay = asOfTradingDay ?? estCalendarDayKey(getESTDate());
+  const splits = await loadSplitIndex(startDay, scaleDay);
   const series = await loadAdjustedSeries(symbols, tradingDay, startDay, splits);
   flushEodCacheWriteFailures();
 
@@ -271,6 +283,7 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
       selected,
       config.tradingView,
       config.patterns.maxExtensionPct,
+      splits,
     );
     if (review.error !== null) {
       log.warn(`Quote gate skipped: ${review.error}`);

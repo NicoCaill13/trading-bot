@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTheoreticalPlan, scoreSetup } from '../src/swingScoring';
-import { formatSwingReport } from '../src/reportFormatter';
+import { formatSwingAlert, formatSwingReport } from '../src/reportFormatter';
 import type { SwingSetup, SwingStudyReport } from '../src/types';
 
 const setup: SwingSetup = {
@@ -130,5 +130,10 @@ describe('formatSwingReport', () => {
     assert.match(text, /Phase 2 \(avancée\)/);
     assert.match(text, /Voie libre \(Blue Sky\)/);
     assert.match(text, /aucun ordre/);
+    assert.doesNotMatch(text, /observation/i);
+
+    const correction = { ...report, combinedStatus: 'CORRECTION' as const, recommendedExposurePct: 0 as const };
+    assert.match(formatSwingReport(correction), /ACME — A \(72\/100\) — observation/);
+    assert.match(formatSwingAlert(correction), /exposition 0 %\n1 fiche\(s\) en observation/);
   });
 });

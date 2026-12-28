@@ -102,6 +102,16 @@ describe('assessWeeklyStructure & evaluateWeeklyClearance', () => {
     assert.ok(clearance.nearestSupport !== null);
   });
 
+  it('counts an isolated 52-week high as a single touch', () => {
+    const weeks: WeeklyBar[] = [];
+    for (let i = 0; i < 60; i++) weeks.push(makeWeek(i, 50 + i * 0.5));
+    weeks[45] = makeWeek(45, 72.5, 100);
+
+    const weekly = assessWeeklyStructure(weeks);
+    assert.ok(weekly);
+    assert.deepEqual(weekly.resistanceZones, [{ price: 100, touches: 1 }]);
+  });
+
   it('flags Stage 4 decline and overhead weekly resistance ceiling', () => {
     const weeks: WeeklyBar[] = [];
     // Build a prior major peak around 120 then a prolonged decline to 65, now bouncing to 72

@@ -336,7 +336,7 @@ type PublishOutcome =
   | { ok: true; draft: Draft }
   | { ok: false; reason: 'wide_risk' | 'overhead_supply' | 'broker' };
 
-function evaluatePublishCandidate(
+export function evaluatePublishCandidate(
   symbol: string,
   exchange: string,
   bars: readonly PriceBar[],
@@ -360,18 +360,12 @@ function evaluatePublishCandidate(
         config.elasticBounce.baseMaxRiskPct,
         config.elasticBounce.adrRiskMultiple * (adr / 100),
       )
-    : Math.min(
-        config.patterns.hardMaxRiskPct,
-        Math.max(
-          config.patterns.maxRiskPct,
-          config.patterns.trendAdrRiskMultiple * (adr / 100),
-        ),
-      );
+    : config.patterns.maxRiskPct;
   if (plan === null || plan.riskPct > maxRiskAllowed) {
     return { ok: false, reason: 'wide_risk' };
   }
-  const brokerReason = tradeRepublicRejection(plan, config.tradeRepublic);
-  if (brokerReason !== null) {
+  // Elastic exits on the 5-day average, not at 2R: the detector owns its reward gates.
+  if (!isElastic && tradeRepublicRejection(plan, config.tradeRepublic) !== null) {
     return { ok: false, reason: 'broker' };
   }
 
@@ -603,6 +597,8 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     const template = rs === null
       ? null
       : assessTrendTemplate(entry.bars, rs, config.trendTemplate);
+    // One card per symbol: chart setup first, then episodic pivot, then elastic bounce.
+    let hasDraft = false;
     if (template?.passed) {
       funnel.templatePass++;
       if (weekly !== null && weekly.stage === 'STAGE_2') {
@@ -629,8 +625,10 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
             }
             if (idx === 0) firstRejection = outcome.reason;
           }
-          if (accepted !== null) drafts.push(accepted);
-          else recordRejection(firstRejection, funnel);
+          if (accepted !== null) {
+            drafts.push(accepted);
+            hasDraft = true;
+          } else recordRejection(firstRejection, funnel);
         }
       }
     }
@@ -653,11 +651,27 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     const episodic = detectEpisodicPivot(entry.bars, config.episodicPivot);
     if (episodic !== null && (weekly === null || weekly.close > weekly.sma30w)) {
       funnel.episodicCandidates++;
+      if (!hasDraft) {
+        const draft = tryPublish(
+          entry.symbol,
+          exchangeBySymbol.get(entry.symbol) ?? 'NASDAQ',
+          entry.bars,
+          weekly,
+          episodic,
+          rs,
+          adr,
+          funnel,
+        );
+        if (draft !== null) {
+          drafts.push(draft);
+          hasDraft = true;
+        }
+      }
     }
 
     // Track 2 — elastic long above the 200-day average (RSI(2) or a failed 20-day low).
     // Skipped when the name already qualifies as a trend leader.
-    if (!template?.passed) {
+    if (!hasDraft && !template?.passed) {
       const elastic = detectElasticBounce(
         entry.bars,
         weeks,
@@ -694,11 +708,7 @@ export async function runSwingScan(asOfTradingDay?: string): Promise<SwingStudyR
     .filter(card => card.track === 'ELASTIC_BOUNCE')
     .sort(byScore)
     .slice(0, config.elasticBounce.maxPublished);
-  let selected = [...trendCards, ...elasticCards];
-  if (combined.recommendedExposurePct === 0) {
-    log.info('Exposure 0% — cash, publishing no cards');
-    selected = [];
-  }
+  const selected = [...trendCards, ...elasticCards];
   let cards = selected;
   const quoteRejections: string[] = [];
   if (config.tradingView.enabled && asOfTradingDay === undefined && selected.length > 0) {

@@ -21,10 +21,20 @@ function pct(value: number): string {
   return `${(value * 100).toFixed(1)} %`;
 }
 
-function renderCard(lines: string[], card: StudyCard, index: number): void {
+/** At 0 % exposure cards stay visible as a study list, never as an entry. */
+function isObservationOnly(report: SwingStudyReport): boolean {
+  return report.recommendedExposurePct === 0;
+}
+
+function renderCard(
+  lines: string[],
+  card: StudyCard,
+  index: number,
+  observationOnly: boolean,
+): void {
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
   const isSameDay = card.pattern === 'SAME_DAY_BAND';
-  lines.push(`### ${index + 1}. ${card.symbol} — ${card.grade} (${card.masterScore}/100)`);
+  lines.push(`### ${index + 1}. ${card.symbol} — ${card.grade} (${card.masterScore}/100)${observationOnly ? ' — observation' : ''}`);
   lines.push('');
   lines.push(`[Graphique](${card.tradingViewUrl})`);
   lines.push('');
@@ -104,8 +114,8 @@ export function formatSwingReport(report: SwingStudyReport): string {
   lines.push('');
   lines.push(
     `Lecture combinée : **${STATUS_LABEL[report.combinedStatus]}**. ` +
-    `Exposition indicative : **${report.recommendedExposurePct} %**. ` +
-    'À 0 % le radar ne publie aucune fiche : cash. Un ticket publié a un stop de 3 % à 7 %, un objectif d\'au moins 12 %, et paie 1 € par ordre.',
+    `Exposition indicative : **${report.recommendedExposurePct} %**.` +
+    (isObservationOnly(report) ? ' Les fiches ci-dessous sont en observation : pas d\'entrée.' : ''),
   );
   lines.push('');
   for (const regime of report.regimes) {
@@ -134,8 +144,9 @@ export function formatSwingReport(report: SwingStudyReport): string {
     `- Rebonds élastiques (MM200, RSI(2) ou plus bas 20j) candidats / retenus (Piste 2) : ` +
     `${funnel.elasticCandidates ?? 0} / ${funnel.elasticPass ?? 0}`,
   );
-  lines.push(`- Écartés car résistance Weekly trop proche (< 2R) : ${funnel.rejectedOverheadSupply}`);
+  lines.push(`- Écartés car résistance Weekly trop proche : ${funnel.rejectedOverheadSupply}`);
   lines.push(`- Écartés car le stop dépasse le plafond de risque : ${funnel.rejectedWideRisk}`);
+  lines.push(`- Écartés car le gain ne couvre pas les frais ou le stop est trop serré : ${funnel.rejectedBroker ?? 0}`);
   lines.push(`- Fiches publiées : ${funnel.published}`);
   lines.push('');
 
@@ -153,13 +164,13 @@ export function formatSwingReport(report: SwingStudyReport): string {
     card => card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE',
   );
 
-  lines.push('## Piste 1 — MM20 vers Bollinger haute (gain de séance)');
+  lines.push('## Piste 1 — Leaders en Tendance (Phase 2 / Momentum)');
   lines.push('');
   if (trendCards.length === 0) {
-    lines.push('Aucune valeur au contact de la MM20 avec la bande haute à portée de séance.');
+    lines.push('Aucun setup de tendance au pivot sur cette séance.');
     lines.push('');
   } else {
-    trendCards.forEach((card, idx) => renderCard(lines, card, idx));
+    trendCards.forEach((card, idx) => renderCard(lines, card, idx, isObservationOnly(report)));
   }
 
   lines.push('## Piste 2 — Rebonds élastiques (au-dessus de la MM200)');
@@ -172,7 +183,7 @@ export function formatSwingReport(report: SwingStudyReport): string {
     lines.push('Aucun rebond élastique qualifié sur cette séance.');
     lines.push('');
   } else {
-    elasticCards.forEach((card, idx) => renderCard(lines, card, idx));
+    elasticCards.forEach((card, idx) => renderCard(lines, card, idx, isObservationOnly(report)));
   }
 
   return lines.join('\n');
@@ -185,13 +196,8 @@ export function formatSwingAlert(report: SwingStudyReport): string {
   const elasticCount = report.cards.length - trendCount;
   const header =
     `${STATUS_LABEL[report.combinedStatus]} — exposition ${report.recommendedExposurePct} %\n` +
-    `${report.cards.length} fiche(s) (Swing: ${trendCount} | Élastique: ${elasticCount})`;
-  if (report.cards.length === 0) {
-    if (report.recommendedExposurePct === 0) {
-      return `${header}\nCash. 1 € par ordre : aucune fiche tant que l'exposition est à 0 %.`;
-    }
-    return header;
-  }
+    `${report.cards.length} fiche(s)${isObservationOnly(report) ? ' en observation' : ''} (Swing: ${trendCount} | Élastique: ${elasticCount})`;
+  if (report.cards.length === 0) return header;
 
   const top = report.cards.slice(0, 10).map(card => {
     const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';

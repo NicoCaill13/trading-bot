@@ -1,3 +1,40 @@
+import { estCalendarDayKey, toZonedDate, zonedWallTimeToUtc } from './utils';
+
+export interface ScanSchedule {
+  hour: number;
+  minute: number;
+  timeZone: string;
+}
+
+/** Instant of the daily slot, `dayOffset` days after the wall-clock day of `atMs`. */
+function slotInstant(atMs: number, schedule: ScanSchedule, dayOffset: number): Date {
+  const wall = toZonedDate(new Date(atMs), schedule.timeZone);
+  wall.setDate(wall.getDate() + dayOffset);
+  return zonedWallTimeToUtc(wall, schedule.hour, schedule.minute, schedule.timeZone);
+}
+
+export function nextScanInstant(fromMs: number, schedule: ScanSchedule): Date {
+  const today = slotInstant(fromMs, schedule, 0);
+  return today.getTime() > fromMs ? today : slotInstant(fromMs, schedule, 1);
+}
+
+/**
+ * True when a process starting at `nowMs` missed today's slot. The day is the
+ * one of the schedule zone, as in the watchdog's own freshness rule.
+ */
+export function isScanOverdue(
+  nowMs: number,
+  lastScanAt: string | null,
+  schedule: ScanSchedule,
+): boolean {
+  if (nowMs < slotInstant(nowMs, schedule, 0).getTime()) return false;
+  const lastScan = new Date(lastScanAt ?? Number.NaN);
+  if (Number.isNaN(lastScan.getTime())) return true;
+  const dayKey = (instant: Date): string =>
+    estCalendarDayKey(toZonedDate(instant, schedule.timeZone));
+  return dayKey(lastScan) !== dayKey(new Date(nowMs));
+}
+
 export type ScheduledScanOutcome = 'scanned' | 'market_closed' | 'failed';
 
 export interface ScheduledScanDeps {

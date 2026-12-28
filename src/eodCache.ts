@@ -5,7 +5,7 @@ import { createLogger } from './logger';
 import { writeJsonAtomic } from './jsonStore';
 import { toErrorMessage } from './utils';
 import type { SplitAdjustmentMode } from './corporateActions';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from './types';
 
 const log = createLogger('EOD_CACHE');
 

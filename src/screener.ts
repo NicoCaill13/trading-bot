@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from './types';
 import alpaca from './alpacaClient';
 import config from './config';
 import { applySplits, loadSplitIndex, splitsAfter, type SplitIndex } from './corporateActions';

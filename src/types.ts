@@ -176,7 +176,6 @@ export type SwingPattern =
   | 'ELASTIC_BOUNCE'
   | 'SAME_DAY_BAND';
 
-export type StudyGrade = 'A+' | 'A' | 'B';
 
 export interface SwingSetup {
   pattern: SwingPattern;
@@ -238,16 +237,14 @@ export interface StudyCard {
   track?: SetupTrack;
   pattern: SwingPattern;
   state: SetupState;
-  grade: StudyGrade;
-  masterScore: number;
   close: number;
   pivot: number;
   stop: number;
   riskPct: number;
   entry: number;
   target2r: number;
-  target3r: number;
-  referenceQty: number;
+  /** Mean dollar volume over the liquidity window. */
+  dollarVolume: number;
   rsRating: number | null;
   adrPct: number;
   rvol: number | null;

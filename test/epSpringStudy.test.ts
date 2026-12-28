@@ -23,7 +23,7 @@ function signal(forward: DatedDailyBar[], symbol = 'ACME', day = '2024-01-01'): 
     day, forward, regime: '', delisted: false,
     card: {
       symbol, track: 'TREND', pattern: 'EPISODIC_PIVOT', state: 'FRESH_BREAKOUT',
-      masterScore: 0, pivot: 105, stop: 95, target2r: 130,
+      pivot: 105, stop: 95, target2r: 130,
     },
   };
 }

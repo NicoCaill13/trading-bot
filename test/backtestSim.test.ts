@@ -17,7 +17,7 @@ function signal(path: Ohlc[], card: Partial<Signal['card']> = {}, delisted = fal
     delisted,
     card: {
       symbol: 'ACME', track: 'TREND', pattern: 'VCP', state: 'FORMING_AT_PIVOT',
-      masterScore: 70, pivot: 100, stop: 95, target2r: 110, ...card,
+      pivot: 100, stop: 95, target2r: 110, ...card,
     },
   };
 }

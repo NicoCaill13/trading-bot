@@ -21,20 +21,9 @@ function pct(value: number): string {
   return `${(value * 100).toFixed(1)} %`;
 }
 
-/** At 0 % exposure cards stay visible as a study list, never as an entry. */
-function isObservationOnly(report: SwingStudyReport): boolean {
-  return report.recommendedExposurePct === 0;
-}
-
-function renderCard(
-  lines: string[],
-  card: StudyCard,
-  index: number,
-  observationOnly: boolean,
-): void {
+function renderCard(lines: string[], card: StudyCard, index: number): void {
   const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
-  const isSameDay = card.pattern === 'SAME_DAY_BAND';
-  lines.push(`### ${index + 1}. ${card.symbol} — ${card.grade} (${card.masterScore}/100)${observationOnly ? ' — observation' : ''}`);
+  lines.push(`### ${index + 1}. ${card.symbol} — observation`);
   lines.push('');
   lines.push(`[Graphique](${card.tradingViewUrl})`);
   lines.push('');
@@ -45,22 +34,10 @@ function renderCard(
   lines.push('');
   lines.push(`- Clôture : ${money(card.close)}`);
   lines.push(`- Pivot : ${money(card.pivot)}`);
-  lines.push(`- Stop : ${money(card.stop)} (risque ${pct(card.riskPct)})`);
-  lines.push(`- Entrée de référence : ${money(card.entry)}`);
-  if (isSameDay) {
-    const gain = card.entry > 0 ? (card.target2r - card.entry) / card.entry : 0;
-    lines.push(`- Entrée (MM20) : ${money(card.entry)}`);
-    lines.push(`- Sortie (Bollinger haute) : ${money(card.target2r)} (+${pct(gain)})`);
-    lines.push('- Échéance : la séance');
-  } else if (isElastic) {
-    const g1 = card.entry > 0 ? (card.target2r - card.entry) / card.entry : 0;
-    lines.push(`- Sortie (MM5 Daily) : ${money(card.target2r)} (+${pct(g1)})`);
-    lines.push('- Échéance : 5 séances, la tenue s\'arrête là');
-  } else {
-    lines.push(`- Objectif 2R : ${money(card.target2r)}`);
-    lines.push(`- Objectif 3R : ${money(card.target3r)}`);
-  }
-  lines.push(`- Taille indicative : ${card.referenceQty} titre(s)`);
+  lines.push(
+    `- Invalidation : ${money(card.stop)} ` +
+    `(${pct((card.close - card.stop) / card.close)} sous la clôture)`,
+  );
   lines.push(`- RS : ${card.rsRating ?? 'n/a'}`);
   lines.push(`- ADR : ${card.adrPct.toFixed(2)} %`);
   lines.push(`- RVOL : ${card.rvol === null ? 'n/a' : card.rvol.toFixed(2) + 'x'}`);
@@ -94,7 +71,7 @@ function renderCard(
   const resistanceStr = card.weeklyBlueSky
     ? 'Voie libre (Blue Sky)'
     : card.weeklyResistance !== null
-      ? `${money(card.weeklyResistance)} (${card.roomToResistanceR !== null ? card.roomToResistanceR.toFixed(1) + 'R' : 'n/a'})`
+      ? `${money(card.weeklyResistance)} (${pct(card.weeklyResistance / card.close - 1)} au-dessus de la clôture)`
       : 'n/a';
   lines.push(
     `- Weekly S/R : Support ${card.weeklySupport === null ? 'n/a' : money(card.weeklySupport)} | ` +
@@ -103,7 +80,7 @@ function renderCard(
   lines.push('');
 }
 
-/** French study sheet. No orders are implied; levels are a checklist. */
+/** French study sheet: facts and levels only, never an entry, a target or a size. */
 export function formatSwingReport(report: SwingStudyReport): string {
   const lines: string[] = [];
   lines.push(`# Radar swing — ${report.tradingDay}`);
@@ -112,10 +89,11 @@ export function formatSwingReport(report: SwingStudyReport): string {
   lines.push('');
   lines.push('## Régime');
   lines.push('');
+  lines.push(`Lecture combinée : **${STATUS_LABEL[report.combinedStatus]}**.`);
+  lines.push('');
   lines.push(
-    `Lecture combinée : **${STATUS_LABEL[report.combinedStatus]}**. ` +
-    `Exposition indicative : **${report.recommendedExposurePct} %**.` +
-    (isObservationOnly(report) ? ' Les fiches ci-dessous sont en observation : pas d\'entrée.' : ''),
+    'Toutes les fiches sont en observation : sur 2020-2024, aucune de ces figures n\'a montré ' +
+    'd\'avantage exploitable.',
   );
   lines.push('');
   for (const regime of report.regimes) {
@@ -145,8 +123,8 @@ export function formatSwingReport(report: SwingStudyReport): string {
     `${funnel.elasticCandidates ?? 0} / ${funnel.elasticPass ?? 0}`,
   );
   lines.push(`- Écartés car résistance Weekly trop proche : ${funnel.rejectedOverheadSupply}`);
-  lines.push(`- Écartés car le stop dépasse le plafond de risque : ${funnel.rejectedWideRisk}`);
-  lines.push(`- Écartés car le gain ne couvre pas les frais ou le stop est trop serré : ${funnel.rejectedBroker ?? 0}`);
+  lines.push(`- Écartés car l'invalidation est trop éloignée : ${funnel.rejectedWideRisk}`);
+  lines.push(`- Écartés car l'amplitude ne couvre pas les frais : ${funnel.rejectedBroker ?? 0}`);
   lines.push(`- Fiches publiées : ${funnel.published}`);
   lines.push('');
 
@@ -170,20 +148,20 @@ export function formatSwingReport(report: SwingStudyReport): string {
     lines.push('Aucun setup de tendance au pivot sur cette séance.');
     lines.push('');
   } else {
-    trendCards.forEach((card, idx) => renderCard(lines, card, idx, isObservationOnly(report)));
+    trendCards.forEach((card, idx) => renderCard(lines, card, idx));
   }
 
   lines.push('## Piste 2 — Rebonds élastiques (au-dessus de la MM200)');
   lines.push('');
   lines.push(
-    '*Court terme : sortie sur la MM5 Daily, ou au bout de 5 séances. Stop sous le plus bas du signal. Pas de tenue 3R.*',
+    '*Contexte court terme. Invalidation sous le plus bas de la bougie repérée.*',
   );
   lines.push('');
   if (elasticCards.length === 0) {
     lines.push('Aucun rebond élastique qualifié sur cette séance.');
     lines.push('');
   } else {
-    elasticCards.forEach((card, idx) => renderCard(lines, card, idx, isObservationOnly(report)));
+    elasticCards.forEach((card, idx) => renderCard(lines, card, idx));
   }
 
   return lines.join('\n');
@@ -195,25 +173,20 @@ export function formatSwingAlert(report: SwingStudyReport): string {
   ).length;
   const elasticCount = report.cards.length - trendCount;
   const header =
-    `${STATUS_LABEL[report.combinedStatus]} — exposition ${report.recommendedExposurePct} %\n` +
-    `${report.cards.length} fiche(s)${isObservationOnly(report) ? ' en observation' : ''} (Swing: ${trendCount} | Élastique: ${elasticCount})`;
+    `${STATUS_LABEL[report.combinedStatus]}\n` +
+    `${report.cards.length} fiche(s) en observation (Swing: ${trendCount} | Élastique: ${elasticCount})`;
   if (report.cards.length === 0) return header;
 
   const top = report.cards.slice(0, 10).map(card => {
     const isElastic = card.track === 'ELASTIC_BOUNCE' || card.pattern === 'ELASTIC_BOUNCE';
-    if (card.pattern === 'SAME_DAY_BAND') {
-      const gain = card.entry > 0 ? ((card.target2r - card.entry) / card.entry) * 100 : 0;
-      return `[SEANCE] ${card.symbol} ${card.grade} MM20 ${card.entry.toFixed(2)} stop ${card.stop.toFixed(2)} -> BB ${card.target2r.toFixed(2)} (+${gain.toFixed(1)}%)`;
-    }
-    if (isElastic) {
-      return `[ELASTIC] ${card.symbol} ${card.grade} pivot ${card.pivot.toFixed(2)} stop ${card.stop.toFixed(2)} -> MM5 ${card.target2r.toFixed(2)}`;
-    }
+    const levels = `pivot ${money(card.pivot)} invalidation ${money(card.stop)}`;
+    if (isElastic) return `[ELASTIC] ${card.symbol} ${levels}`;
     const sr = card.weeklyBlueSky
       ? 'BlueSky'
-      : card.roomToResistanceR !== null
-        ? `R:${card.roomToResistanceR.toFixed(1)}R`
+      : card.weeklyResistance !== null
+        ? `R ${money(card.weeklyResistance)}`
         : 'W';
-    return `[TREND] ${card.symbol} ${card.grade} ${card.pattern} [${sr}] pivot ${card.pivot.toFixed(2)} stop ${card.stop.toFixed(2)}`;
+    return `[TREND] ${card.symbol} ${card.pattern} [${sr}] ${levels}`;
   });
   return `${header}\n${top.join('\n')}`;
 }

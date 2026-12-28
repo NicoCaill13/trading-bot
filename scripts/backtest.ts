@@ -104,11 +104,11 @@ async function replayYear(year: number): Promise<void> {
     for (const card of cards) {
       const future = futures.get(card.symbol);
       if (future === undefined) continue;
-      const { symbol, track, pattern, state, masterScore, pivot, stop, target2r } = card;
+      const { symbol, track, pattern, state, pivot, stop, target2r } = card;
       signals.push({
         day,
         regime,
-        card: { symbol, track, pattern, state, masterScore, pivot, stop, target2r },
+        card: { symbol, track, pattern, state, pivot, stop, target2r },
         ...future,
       });
     }
@@ -190,10 +190,6 @@ function report(years: readonly number[], signals: readonly Signal[], spy: Histo
   groupBy(trades, ({ signal }) => signal.card.pattern);
   groupBy(trades, ({ signal }) => `${signal.card.track} ${signal.regime}`);
   groupBy(trades, trade => trade.entryDay.slice(0, 4));
-  groupBy(
-    trades.filter(({ signal }) => signal.card.track === 'TREND'),
-    ({ signal }) => `TREND score ${Math.floor(Math.min(99, signal.card.masterScore) / 10) * 10}+`,
-  );
 }
 
 async function main(): Promise<void> {

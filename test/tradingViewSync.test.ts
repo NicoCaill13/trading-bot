@@ -31,16 +31,13 @@ function makeCard(overrides: Partial<StudyCard> = {}): StudyCard {
     track: 'TREND',
     pattern: 'ETEI',
     state: 'FRESH_BREAKOUT',
-    grade: 'A',
-    masterScore: 72,
     close: 45.67,
     pivot: 44.885,
     stop: 42.28,
     riskPct: 0.0742,
     entry: 45.67,
     target2r: 52.45,
-    target3r: 55.84,
-    referenceQty: 294,
+    dollarVolume: 50_000_000,
     rsRating: 94,
     adrPct: 3.25,
     rvol: 2.21,
@@ -114,7 +111,6 @@ describe('TradingView symbol & Pine v6 generation', () => {
       pivot: 162.61,
       stop: 153.915,
       target2r: 180.0,
-      target3r: 188.695,
       weeklySupport: 140.85,
       weeklyResistance: 195.5,
       weeklyBlueSky: false,
@@ -128,7 +124,7 @@ describe('TradingView symbol & Pine v6 generation', () => {
       pivot: 161.5,
       stop: 153.11,
       target2r: 180.5,
-      target3r: 205.0,
+      sma5Daily: 180.5,
       weeklyBollingerLower: 137.16,
       weeklySupport: null,
       weeklyResistance: 210.0,
@@ -146,16 +142,17 @@ describe('TradingView symbol & Pine v6 generation', () => {
 
     assert.match(
       code,
-      /"BOX" => "45\.67\|teal\|Entree;44\.89\|green\|Support \/ pivot;42\.28\|red\|Stop;52\.45\|orange\|Sortie 2R;55\.84\|orange\|Sortie 3R"/,
+      /"BOX" => "44\.89\|teal\|Pivot \/ Support W;42\.28\|red\|Invalidation"/,
     );
     assert.match(
       code,
-      /"CROX" => "162\.61\|teal\|Entree \/ pivot;140\.85\|green\|Support W;195\.5\|purple\|Resistance W;153\.92\|red\|Stop;180\|orange\|Sortie 2R;188\.7\|orange\|Sortie 3R"/,
+      /"CROX" => "162\.61\|teal\|Pivot;140\.85\|green\|Support W;195\.5\|purple\|Resistance W;153\.92\|red\|Invalidation"/,
     );
     assert.match(
       code,
-      /"BE" => "163\.02\|teal\|Entree;137\.16\|green\|Support BB W;210\|purple\|Resistance W;153\.11\|red\|Stop;180\.5\|orange\|Sortie MM5"/,
+      /"BE" => "161\.5\|teal\|Cloture reperee;137\.16\|green\|Support BB W;210\|purple\|Resistance W;153\.11\|red\|Invalidation;180\.5\|orange\|MM5"/,
     );
+    assert.doesNotMatch(code, /entree|sortie|\b[23]R\b|"Stop/i);
 
     const emptyCode = buildLevelsPineScript([]);
     assert.match(emptyCode, /^string rawSpec = ""$/m);

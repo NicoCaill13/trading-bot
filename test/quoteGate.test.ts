@@ -10,16 +10,13 @@ function card(overrides: Partial<StudyCard> = {}): StudyCard {
     track: 'ELASTIC_BOUNCE',
     pattern: 'ELASTIC_BOUNCE',
     state: 'FRESH_BREAKOUT',
-    grade: 'A',
-    masterScore: 73,
     close: 22.61,
     pivot: 22.61,
     stop: 21.98,
     riskPct: 0.028,
     entry: 22.61,
     target2r: 24.89,
-    target3r: 29.9,
-    referenceQty: 100,
+    dollarVolume: 50_000_000,
     rsRating: 3,
     adrPct: 6,
     rvol: 1.2,
@@ -104,7 +101,6 @@ describe('judgeCardQuote', () => {
       entry: 21.36,
       stop: 21.27,
       target2r: 22.77,
-      target3r: 22.77,
     });
     const quote: QuoteSnapshot = { close: 21.7, low: 21.27, premarketClose: 22.9 };
     assert.match(judgeCardQuote(session, quote, null, 0.05) ?? '', /upper band 22.77/);

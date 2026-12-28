@@ -12,7 +12,7 @@ export const FORWARD_SESSIONS = ENTRY_WINDOW + TREND_HOLD;
 
 export type SignalCard = Pick<
   StudyCard,
-  'symbol' | 'track' | 'pattern' | 'state' | 'masterScore' | 'pivot' | 'stop' | 'target2r'
+  'symbol' | 'track' | 'pattern' | 'state' | 'pivot' | 'stop' | 'target2r'
 >;
 
 export interface Signal {

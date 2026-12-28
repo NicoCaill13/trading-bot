@@ -19,7 +19,7 @@ import { detectSameDayBand } from './patterns/sameDayBand';
 import { detectVcp, type VcpOpts } from './patterns/vcp';
 import { assignRsRatings, distanceFromHigh52w, momentumScore } from './relativeStrength';
 import { computeAdrPct, passesAdrGate } from './screenerMath';
-import { buildTheoreticalPlan, scoreSetup } from './swingScoring';
+import { buildTheoreticalPlan } from './swingScoring';
 import { tradeRepublicRejection } from './tradeRepublic';
 import { toTradingViewSymbol } from './tradingViewSync';
 import { assessTrendTemplate } from './trendTemplate';
@@ -217,15 +217,6 @@ export function evaluatePublishCandidate(
 
   const highs = bars.map(bar => bar.high);
   const distance = distanceFromHigh52w(highs, close, config.trendTemplate.weekSessions);
-  const scored = scoreSetup({
-    rsRating,
-    setup,
-    riskPct: plan.riskPct,
-    adrPct: adr,
-    distanceFromHigh52wPct: distance,
-    weekly,
-    clearance,
-  });
   const template = assessTrendTemplate(bars, rsRating ?? 0, config.trendTemplate);
 
   return {
@@ -236,16 +227,13 @@ export function evaluatePublishCandidate(
       track: isElastic ? 'ELASTIC_BOUNCE' : 'TREND',
       pattern: setup.pattern,
       state: setup.state,
-      grade: scored.grade,
-      masterScore: scored.masterScore,
       close,
       pivot: setup.pivot,
       stop: setup.stop,
       riskPct: plan.riskPct,
       entry: plan.entry,
       target2r: plan.target2r,
-      target3r: plan.target3r,
-      referenceQty: plan.qty,
+      dollarVolume: averageDollarVolume(bars, config.universe.dollarVolumeDays) ?? 0,
       rsRating,
       adrPct: adr,
       rvol: setup.rvol,
@@ -394,10 +382,10 @@ export function evaluateSession(
     evaluateSymbol(entry, ratings.get(entry.symbol) ?? null, funnel) ?? []);
 }
 
-/** Best scores first, capped per track. */
+/** Capped per track, most traded names first: an arbitrary but factual order. */
 export function selectPublishedCards(cards: readonly StudyCard[]): StudyCard[] {
   const ranked = [...cards].sort(
-    (a, b) => b.masterScore - a.masterScore || a.symbol.localeCompare(b.symbol),
+    (a, b) => b.dollarVolume - a.dollarVolume || a.symbol.localeCompare(b.symbol),
   );
   return [
     ...ranked

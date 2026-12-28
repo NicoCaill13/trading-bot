@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluatePublishCandidate } from '../src/signalEngine';
+import config from '../src/config';
+import { evaluatePublishCandidate, selectPublishedCards } from '../src/signalEngine';
 import type { PriceBar, SwingSetup } from '../src/types';
 
 const bars: PriceBar[] = Array.from({ length: 260 }, () => ({
@@ -48,5 +49,20 @@ describe('evaluatePublishCandidate', () => {
       target1Override: 103,
     });
     assert.equal(outcome.ok, true);
+  });
+});
+
+describe('selectPublishedCards', () => {
+  it('caps each track on dollar volume and carries no score', () => {
+    const outcome = evaluate({ stop: 94 });
+    assert.ok(outcome.ok);
+    assert.equal(outcome.card.dollarVolume, 100_000_000);
+    assert.equal('masterScore' in outcome.card || 'grade' in outcome.card, false);
+
+    const cards = Array.from({ length: 20 }, (_, i) =>
+      ({ ...outcome.card, symbol: `S${i}`, dollarVolume: i }));
+    const selected = selectPublishedCards(cards).map(card => card.symbol);
+    assert.equal(selected.length, config.patterns.maxPublished);
+    assert.equal(selected[0], 'S19');
   });
 });

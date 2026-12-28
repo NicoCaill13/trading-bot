@@ -75,7 +75,7 @@ export function detectSameDayBand(
     stop,
     rvol: computeBarRvol(bars, n - 1, opts.rvolAvgDays),
     thesis:
-      `Entrée MM20 ${sma.toFixed(2)}, sortie Bollinger haute ${upper.toFixed(2)} ` +
+      `MM20 ${sma.toFixed(2)}, Bollinger haute ${upper.toFixed(2)} ` +
       `(+${(gain * 100).toFixed(1)}%) dans la séance`,
     volumeDryUpRatio: null,
     contractionDepths: [],

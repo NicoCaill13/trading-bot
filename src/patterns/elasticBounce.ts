@@ -200,7 +200,7 @@ export function detectElasticBounce(
   if (turtleTrigger) triggers.push('échec du plus bas 20 séances réintégré');
   const thesis =
     `Au-dessus de la MM200 (${sma200.toFixed(2)}). ${triggers.join(', ')}. ` +
-    `Sortie MM5 ${sma5.toFixed(2)} ou ${opts.maxHoldSessions} séances. Stop ${stop.toFixed(2)}.`;
+    `MM5 ${sma5.toFixed(2)}. Invalidation ${stop.toFixed(2)}.`;
 
   const taggedLowerBand = curWeek.low <= bbNow.lower * 1.03;
 

@@ -109,45 +109,6 @@ export function clampQueryEnd(
   return requestedEnd.getTime() > latest.getTime() ? latest : requestedEnd;
 }
 
-/**
- * True when the stock stream refused the feed for licensing, not credentials.
- * Alpaca returns this on `v2/sip` without Algo Trader Plus (code 409).
- */
-export function isSipStreamDenied(code: number, message: string): boolean {
-  if (code === 409) return true;
-  const text = message.toLowerCase();
-  return (
-    text.includes('insufficient subscription') ||
-    text.includes('subscription does not permit')
-  );
-}
-
-/** IEX live stream refused the subscribe payload as over the 30-stream cap. */
-export function isSymbolLimitExceeded(code: number, message: string): boolean {
-  if (code === 405) return true;
-  return message.toLowerCase().includes('symbol limit exceeded');
-}
-
-/** Alpaca HTTP 429 — REST bars, snapshots, and order submit share this shape. */
-export function isRateLimitError(err: unknown): boolean {
-  if (typeof err === 'object' && err !== null) {
-    const status = (err as { response?: { status?: number } }).response?.status;
-    if (status === 429) return true;
-  }
-  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  return message.includes('429') || /too many requests/i.test(message);
-}
-
-/** Order failures that must not be retried on the next flush (blackout defer loop). */
-export function isNonRetryableOrderError(message: string): boolean {
-  return (
-    message.includes('insufficient 5m history for ATR') ||
-    message.includes('invalid 5m ATR value') ||
-    message.includes('no slots available') ||
-    message.includes('slot envelope insufficient')
-  );
-}
-
 /** Narrows an untyped JSON value to a plain object, so fields can be checked one by one. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -115,17 +115,6 @@ export class AlpacaNewsProvider implements NewsProvider {
   }
 }
 
-/** No-op provider for tests / disabled paths that still need a stub. */
-export class EmptyNewsProvider implements NewsProvider {
-  async getHeadlines(
-    _symbol: string,
-    _start: Date,
-    _end: Date,
-  ): Promise<NewsHeadline[]> {
-    return [];
-  }
-}
-
 export function createNewsProvider(): NewsProvider {
   return new AlpacaNewsProvider();
 }

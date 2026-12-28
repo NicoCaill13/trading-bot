@@ -4,10 +4,8 @@ import {
   assessBullishCatalyst,
   assessStrictBullishCatalyst,
   classifyHeadline,
-  filterWatchlistByBullishCatalyst,
 } from '../src/sentiment';
-import type { NewsHeadline, NewsProvider } from '../src/newsProvider';
-import type { WatchlistSymbol } from '../src/types';
+import type { NewsHeadline } from '../src/newsProvider';
 
 function headline(text: string, id = '1'): NewsHeadline {
   return {
@@ -85,19 +83,5 @@ describe('assessStrictBullishCatalyst', () => {
     ]);
     assert.equal(r.passes, true);
     assert.equal(r.sentiment, 'BULLISH');
-  });
-});
-
-describe('filterWatchlistByBullishCatalyst', () => {
-  it('passthrough when SENTIMENT_FILTER_ENABLED is off (default)', async () => {
-    const entries: WatchlistSymbol[] = [
-      { symbol: 'AAA', origin: 'V1_CORE' },
-      { symbol: 'BBB', origin: 'V1_CORE' },
-    ];
-    const provider: NewsProvider = {
-      getHeadlines: async () => [],
-    };
-    const out = await filterWatchlistByBullishCatalyst(entries, provider);
-    assert.equal(out.length, 2);
   });
 });

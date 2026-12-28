@@ -25,9 +25,12 @@ import {
 import { roundTripFeeEur } from '../src/tradeRepublic';
 import {
   downloadHistory,
+  forwardPath,
   futureSplitFactor,
+  historyWindow,
   loadHistory,
   rescaleBars,
+  shiftDay,
   type HistorySeries,
 } from './lib/backtestHistory';
 import {
@@ -44,17 +47,11 @@ const HOLDOUT_YEARS = [2025, 2026];
 const PARALLEL_YEARS = 5;
 /** Same depth as the live scan: 525 calendar days. */
 const WINDOW_SESSIONS = 362;
-const WARMUP_DAYS = 540;
-const FORWARD_DAYS = 60;
 /** Spread and slippage paid on each side, on top of the broker fee. */
 const SLIPPAGE_PER_SIDE = 0.001;
 const SIGNALS_DIR = path.resolve('data/backtest/signals');
 
 const signalsPath = (year: number): string => path.join(SIGNALS_DIR, `${year}.json`);
-
-function shiftDay(day: string, delta: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
-}
 
 interface IndexedSeries extends HistorySeries {
   position: Map<string, number>;
@@ -71,7 +68,7 @@ function regimeOn(benchmarks: readonly IndexedSeries[], day: string): string {
 async function replayYear(year: number): Promise<void> {
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
-  const history = await loadHistory(shiftDay(from, -WARMUP_DAYS), shiftDay(to, FORWARD_DAYS));
+  const history = await loadHistory(historyWindow(year));
   const indexed: IndexedSeries[] = history.map(series => ({
     ...series,
     position: new Map(series.bars.map((bar, index) => [bar.day, index])),
@@ -81,14 +78,14 @@ async function replayYear(year: number): Promise<void> {
   if (benchmarks.length !== config.universe.benchmarks.length) {
     throw new Error('[BACKTEST] Benchmark history missing');
   }
-  const dataEnd = benchmarks[0].lastDay;
+  const windowEnd = benchmarks[0].bars[benchmarks[0].bars.length - 1].day;
   const sessions = benchmarks[0].bars.map(bar => bar.day).filter(day => day >= from && day <= to);
 
   const signals: Signal[] = [];
   for (const day of sessions) {
     const liquid: SymbolSeries[] = [];
     const futures = new Map<string, { forward: DatedDailyBar[]; delisted: boolean }>();
-    for (const { symbol, bars, splits, position, lastDay } of stocks) {
+    for (const { symbol, bars, splits, position } of stocks) {
       const index = position.get(day);
       if (index === undefined) continue;
       const factor = futureSplitFactor(splits, day);
@@ -96,11 +93,10 @@ async function replayYear(year: number): Promise<void> {
       if (!passesLiquidityGate(rescaleBars(recent, factor), day)) continue;
       const window = bars.slice(Math.max(0, index + 1 - WINDOW_SESSIONS), index + 1);
       liquid.push({ symbol, exchange: 'NASDAQ', bars: rescaleBars(window, factor) });
-      const forward = rescaleBars(bars.slice(index + 1, index + 1 + FORWARD_SESSIONS), factor);
-      futures.set(symbol, {
-        forward,
-        delisted: forward.length < FORWARD_SESSIONS && lastDay < shiftDay(dataEnd, -7),
-      });
+      const future = forwardPath(bars, index, FORWARD_SESSIONS, windowEnd);
+      if (future !== null) {
+        futures.set(symbol, { ...future, forward: rescaleBars(future.forward, factor) });
+      }
     }
     const cards = selectPublishedCards(evaluateSession(liquid, emptyFunnel(liquid.length)));
     if (cards.length === 0) continue;
@@ -215,7 +211,11 @@ async function main(): Promise<void> {
   for (const year of years) {
     signals.push(...JSON.parse(await fs.readFile(signalsPath(year), 'utf8')) as Signal[]);
   }
-  const span = await loadHistory(`${years[0]}-01-01`, `${years[years.length - 1] + 1}-03-31`);
+  const { to } = historyWindow(years[years.length - 1]);
+  if (signals.some(({ forward }) => forward.some(bar => bar.day > to))) {
+    throw new Error(`[BACKTEST] Saved signals read past ${to}: run again without --cached`);
+  }
+  const span = await loadHistory({ from: `${years[0]}-01-01`, to });
   const spy = span.find(({ symbol }) => symbol === 'SPY');
   if (spy === undefined) throw new Error('[BACKTEST] SPY history missing');
   report(years, signals, spy);

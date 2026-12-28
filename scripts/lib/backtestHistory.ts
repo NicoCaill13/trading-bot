@@ -18,6 +18,13 @@ import type { DatedDailyBar } from '../../src/types';
 
 const HISTORY_DIR = path.resolve('data/backtest/history');
 const HISTORY_START = '2018-06-01';
+/** Last session a development run may read. Everything after it is the holdout. */
+export const DEVELOPMENT_CUTOFF = '2024-12-31';
+/** Same depth as the live scan: 525 calendar days. */
+const WARMUP_DAYS = 540;
+const FORWARD_DAYS = 60;
+/** A series silent for longer than this before the window ends has stopped trading. */
+const DELISTED_AFTER_DAYS = 7;
 const SHARD_SIZE = 400;
 const DOWNLOAD_LANES = 3;
 /** Wider than the live gates, so a later study can look below them. */
@@ -44,8 +51,6 @@ export interface HistorySeries {
   splits: readonly SplitEvent[];
   /** Adjusted for every split up to the end of the data set. */
   bars: DatedDailyBar[];
-  /** Last session on record, before any trimming to a window. */
-  lastDay: string;
 }
 
 const manifestPath = path.join(HISTORY_DIR, 'manifest.json');
@@ -178,31 +183,62 @@ export async function downloadHistory(end: string, log: (line: string) => void):
   await Promise.all(Array.from({ length: DOWNLOAD_LANES }, lane));
 }
 
-/** Loads bars inside [from, to] only: a worker holds its own period, not a decade. */
-export async function loadHistory(from: string, to: string): Promise<HistorySeries[]> {
-  const files = (await fs.readdir(HISTORY_DIR)).filter(name => name.startsWith('shard-')).sort();
+export function shiftDay(day: string, delta: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Bars needed to replay `year`. A development year never reaches past the cutoff. */
+export function historyWindow(year: number): { from: string; to: string } {
+  const lastDay = `${year}-12-31`;
+  const to = shiftDay(lastDay, FORWARD_DAYS);
+  return {
+    from: shiftDay(`${year}-01-01`, -WARMUP_DAYS),
+    to: lastDay <= DEVELOPMENT_CUTOFF && to > DEVELOPMENT_CUTOFF ? DEVELOPMENT_CUTOFF : to,
+  };
+}
+
+/** The only way to read prices: nothing outside [from, to] leaves this function. */
+export async function loadHistory(
+  { from, to }: { from: string; to: string },
+  directory = HISTORY_DIR,
+): Promise<HistorySeries[]> {
+  const files = (await fs.readdir(directory)).filter(name => name.startsWith('shard-')).sort();
   const out: HistorySeries[] = [];
   const seen = new Set<string>();
   for (const file of files) {
-    const shard = JSON.parse(await fs.readFile(path.join(HISTORY_DIR, file), 'utf8')) as PackedSeries[];
+    const shard = JSON.parse(await fs.readFile(path.join(directory, file), 'utf8')) as PackedSeries[];
     for (const { symbol, splits, bars } of shard) {
-      const last = bars[bars.length - 1];
-      // A renamed company can be served under both tickers: keep one copy.
-      const signature = `${last.join()}|${bars[bars.length >> 1].join()}`;
-      if (seen.has(signature)) continue;
-      seen.add(signature);
       const kept = bars.filter(([day]) => day >= from && day <= to);
       if (kept.length === 0) continue;
+      // A renamed company can be served under both tickers: keep one copy.
+      const signature = `${kept[kept.length - 1].join()}|${kept[kept.length >> 1].join()}`;
+      if (seen.has(signature)) continue;
+      seen.add(signature);
       out.push({
         symbol,
         splits,
-        lastDay: last[0],
         bars: kept.map(([day, open, high, low, close, volume]) =>
           ({ day, open, high, low, close, volume })),
       });
     }
   }
   return out;
+}
+
+/**
+ * Sessions following `index`, or null when the window ends before the path does.
+ * Keeping a cut path would bias the sample: fast stops resolve, slow winners do not.
+ */
+export function forwardPath(
+  bars: readonly DatedDailyBar[],
+  index: number,
+  sessions: number,
+  windowEnd: string,
+): { forward: DatedDailyBar[]; delisted: boolean } | null {
+  const forward = bars.slice(index + 1, index + 1 + sessions);
+  if (forward.length === sessions) return { forward, delisted: false };
+  const delisted = bars[bars.length - 1].day < shiftDay(windowEnd, -DELISTED_AFTER_DAYS);
+  return delisted ? { forward, delisted } : null;
 }
 
 /** Ratio from today's share scale back to the scale quoted on `day`. */

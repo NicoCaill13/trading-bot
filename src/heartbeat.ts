@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createLogger } from './logger';
-import { toErrorMessage } from './utils';
+import { isRecord, toErrorMessage } from './utils';
 import type { HeartbeatSnapshot, SessionPhase } from './types';
 
 const log = createLogger('HEARTBEAT');
@@ -11,10 +11,6 @@ const SESSION_PHASES: readonly SessionPhase[] = [
   'scanning',
   'non_trading_day',
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';

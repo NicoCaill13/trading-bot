@@ -4,17 +4,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  buildLevelsPineScript,
-  computePineHash,
   parseMcpHttpBody,
-  parseWatchlistSymbols,
-  planWatchlistDiff,
-  reviewPublishedCards,
-  syncTradingViewStudyList,
-  toTradingViewSymbol,
+} from '../src/tradingView/mcpSession';
+import {
   writeSecretJsonAtomic,
   type FetchLike,
   type TradingViewOAuthCredentials,
+} from '../src/tradingView/oauth';
+import {
+  buildLevelsPineScript,
+  computePineHash,
+} from '../src/tradingView/pine';
+import {
+  parseWatchlistSymbols,
+  planWatchlistDiff,
+  toTradingViewSymbol,
+} from '../src/tradingView/watchlist';
+import {
+  reviewPublishedCards,
+  syncTradingViewStudyList,
   type TradingViewSyncConfig,
 } from '../src/tradingViewSync';
 import type { Logger, StudyCard, SwingStudyReport } from '../src/types';

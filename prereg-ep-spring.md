@@ -57,3 +57,26 @@ Coût : ticket de 1 000 €, 2 € de frais et 0,5 % de slippage aller-retour, s
 ## Décision
 
 Si les trois hypothèses échouent, on acte qu'il n'y a pas d'avantage exploitable dans ces figures.
+
+## Résultat (exécution unique du 2026-12-28)
+
+Commande : `npx tsx scripts/studyEpSpring.ts`, après `npm run backtest`. Protocole commité avant le calcul (`0cf263c`). Chiffres nets de 0,7 % de coût, sauf le critère 5, brut.
+
+| Critère | H1 | H2 | H3 |
+|---|---|---|---|
+| 1. Taille | OK : 112 | OK : 302 | OK : 229 |
+| 2. Gain net, IC 98,3 % | KO : -0,05 % ± 2,28 | KO : 0,35 % ± 1,29 | KO : -0,24 % ± 1,41 |
+| 3. Sans le top 5 | KO : -1,48 % | OK : 0,00 % (arrondi, positif) | KO : -1,15 % |
+| 4. Années | KO : 3/5 positives, négatif sans 2020, 2021 ou 2023 | OK : 3/5 positives, minimum 0,08 % sans 2023 | KO : 2/5 positives |
+| 5. Sélection, IC 95 % | KO : -0,44 % ± 2,04 | KO : 0,61 % ± 1,00 | KO : 0,20 % ± 1,09 |
+| 6. Par an, contre SPY + cash | KO : -0,10 % contre 3,13 % | KO : 2,20 % contre 5,73 % | KO : -0,99 % contre 7,86 % |
+| 7. Trades écartés | - | OK : -0,20 % contre 0,35 % | - |
+| **Verdict** | **Rejetée** | **Rejetée** | **Rejetée** |
+
+Drawdown maximal médian : H1 8,72 %, H2 15,83 %, H3 21,58 %.
+
+Effectifs par année d'entrée, 2020 à 2024 : H1 36 / 21 / 10 / 25 / 20 ; H2 gardés 63 / 97 / 9 / 59 / 74, écartés 16 / 0 / 34 / 9 / 0 ; H3 41 / 78 / 35 / 40 / 35.
+
+Sortie actuelle sur les mêmes trades, à titre descriptif : EP 0,37 % net contre -0,05 % avec la MM20 ; spring 0,02 % contre -0,24 %.
+
+**Décision : pas d'avantage exploitable dans ces figures.** Les marges sont larges : ce n'est pas la preuve d'un effet nul, mais rien ne justifie de miser dessus. La période 2025-2026 reste fermée.

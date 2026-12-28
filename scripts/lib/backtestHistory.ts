@@ -188,9 +188,12 @@ export function shiftDay(day: string, delta: number): string {
 }
 
 /** Bars needed to replay `year`. A development year never reaches past the cutoff. */
-export function historyWindow(year: number): { from: string; to: string } {
+export function historyWindow(
+  year: number,
+  forwardDays = FORWARD_DAYS,
+): { from: string; to: string } {
   const lastDay = `${year}-12-31`;
-  const to = shiftDay(lastDay, FORWARD_DAYS);
+  const to = shiftDay(lastDay, forwardDays);
   return {
     from: shiftDay(`${year}-01-01`, -WARMUP_DAYS),
     to: lastDay <= DEVELOPMENT_CUTOFF && to > DEVELOPMENT_CUTOFF ? DEVELOPMENT_CUTOFF : to,

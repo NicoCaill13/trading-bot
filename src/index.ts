@@ -1,17 +1,15 @@
 import config from './config';
-import { createHeartbeatWriter } from './heartbeat';
+import { createHeartbeatWriter, readHeartbeat } from './heartbeat';
 import { createLogger } from './logger';
 import { isTradingDay } from './marketCalendar';
 import { alertCritical } from './notifier';
-import { runScheduledScan } from './scheduledScan';
+import { isScanOverdue, nextScanInstant, runScheduledScan } from './scheduledScan';
 import { runSwingScan } from './screener';
 import type { HeartbeatSnapshot, SessionPhase } from './types';
 import {
   estCalendarDayKey,
   getESTDate,
   toErrorMessage,
-  toZonedDate,
-  zonedWallTimeToUtc,
 } from './utils';
 
 const log = createLogger('SYSTEM');
@@ -46,30 +44,20 @@ function parseArgs(argv: readonly string[]): { once: boolean; date: string | nul
   return { once: once || date !== null, date };
 }
 
-function nextScanInstant(fromMs: number): Date {
-  const zone = config.schedule.timeZone;
-  const wall = toZonedDate(new Date(fromMs), zone);
-  let when = zonedWallTimeToUtc(wall, config.schedule.hour, config.schedule.minute, zone);
-  if (when.getTime() <= fromMs) {
-    const tomorrow = new Date(wall.getTime());
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    when = zonedWallTimeToUtc(tomorrow, config.schedule.hour, config.schedule.minute, zone);
-  }
-  return when;
-}
-
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  // Read before the writer starts and overwrites the previous process's file.
+  const previous = readHeartbeat(config.paths.heartbeat);
   const state: RuntimeState = {
     startedAt: new Date().toISOString(),
     phase: 'idle',
     phaseSince: new Date().toISOString(),
     tradingDay: false,
-    lastScanAt: null,
-    reportTradingDay: null,
-    candidateCount: 0,
+    lastScanAt: previous?.lastScanAt ?? null,
+    reportTradingDay: previous?.reportTradingDay ?? null,
+    candidateCount: previous?.candidateCount ?? 0,
   };
 
   const setPhase = (phase: SessionPhase): void => {
@@ -98,10 +86,14 @@ async function main(): Promise<void> {
   const scan = async (date: string | null): Promise<void> => {
     setPhase('scanning');
     const report = await runSwingScan(date ?? undefined);
-    state.lastScanAt = new Date().toISOString();
-    state.reportTradingDay = report.tradingDay;
-    state.candidateCount = report.cards.length;
-    state.tradingDay = true;
+    // A replay is not today's scan: it must not cancel a catch-up.
+    if (date === null) {
+      state.lastScanAt = new Date().toISOString();
+      state.reportTradingDay = report.tradingDay;
+      state.candidateCount = report.cards.length;
+      state.tradingDay = true;
+      heartbeat.flush();
+    }
     setPhase('idle');
   };
 
@@ -126,12 +118,7 @@ async function main(): Promise<void> {
     `${String(config.schedule.minute).padStart(2, '0')} ${config.schedule.timeZone}`,
   );
 
-  for (;;) {
-    const when = nextScanInstant(Date.now());
-    const waitMs = Math.max(0, when.getTime() - Date.now());
-    log.info(`Next scan at ${when.toISOString()} (in ${Math.round(waitMs / 60000)} min)`);
-    await sleep(waitMs);
-
+  const runSlot = async (): Promise<void> => {
     const outcome = await runScheduledScan({
       isTradingDay: () => isTradingDay(),
       scan: () => scan(null),
@@ -153,6 +140,19 @@ async function main(): Promise<void> {
     if (outcome === 'market_closed') {
       log.info(`Market closed on ${estCalendarDayKey(getESTDate())} — scan skipped`);
     }
+  };
+
+  if (isScanOverdue(Date.now(), state.lastScanAt, config.schedule)) {
+    log.info('Scan slot already passed today without a scan — catching up now');
+    await runSlot();
+  }
+
+  for (;;) {
+    const when = nextScanInstant(Date.now(), config.schedule);
+    const waitMs = Math.max(0, when.getTime() - Date.now());
+    log.info(`Next scan at ${when.toISOString()} (in ${Math.round(waitMs / 60000)} min)`);
+    await sleep(waitMs);
+    await runSlot();
   }
 }
 

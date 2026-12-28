@@ -22,7 +22,7 @@ cp .env.example .env
 npm run scan
 ```
 
-`npm run scan -- --date 2026-11-24` refait le rapport d'une séance passée. `npm start` attend chaque jour de bourse US **14:00 Europe/Paris** (avant l'ouverture de Wall Street), puis scanne la dernière séance déjà clôturée. Le watchdog (`npm run watchdog`) vérifie que le processus écrit encore son heartbeat et qu'un scan du jour calendaire de Paris existe après 14:20.
+`npm run scan -- --date 2026-11-24` refait le rapport d'une séance passée. `npm start` attend chaque jour de bourse US **14:00 Europe/Paris** (avant l'ouverture de Wall Street), puis scanne la dernière séance déjà clôturée. S'il redémarre après 14:00 sans scan ce jour-là, il le rattrape tout de suite. Le watchdog (`npm run watchdog`) vérifie que le processus écrit encore son heartbeat et qu'un scan du jour calendaire de Paris existe après 14:20.
 
 Sorties :
 

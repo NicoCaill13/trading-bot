@@ -153,6 +153,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Escapes text placed inside HTML markup (not inside an attribute). */
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export function toErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   // Axios / SDK errors expose response.data or response.status

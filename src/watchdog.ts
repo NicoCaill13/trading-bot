@@ -7,8 +7,9 @@ import {
   shouldNotify,
   type AlertState,
 } from './watchdogEscalation';
-import { escapeTelegramHtml, sendTelegramMessage, type TelegramCredentials } from './telegramClient';
+import { sendTelegramMessage, type TelegramCredentials } from './telegramClient';
 import {
+  escapeHtml,
   estCalendarDayKey,
   getESTDate,
   minutesSinceMidnight,
@@ -97,7 +98,7 @@ async function reportFinding(finding: WatchdogFinding, nowMs: number): Promise<v
     : ` (depuis ${formatIncidentDuration(nowMs - updated.firstSeenAtMs)})`;
 
   log.error(`${finding.code}${since} — ${finding.message}`);
-  await notify(`🔴 <b>[WATCHDOG] ${finding.code}</b>${since}\n${escapeTelegramHtml(finding.message)}`);
+  await notify(`🔴 <b>[WATCHDOG] ${finding.code}</b>${since}\n${escapeHtml(finding.message)}`);
 }
 
 async function reportRecoveries(

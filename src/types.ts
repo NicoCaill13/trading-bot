@@ -286,3 +286,16 @@ export interface SwingStudyReport {
   funnel: FunnelStats;
   cards: StudyCard[];
 }
+
+/** Daily bar as stored in the EOD cache; field names are part of the cache format. */
+export interface AlpacaBar {
+  Symbol: string;
+  OpenPrice: number;
+  HighPrice: number;
+  LowPrice: number;
+  ClosePrice: number;
+  Volume: number;
+  Timestamp: string;
+  VWAP: number;
+  TradeCount: number;
+}

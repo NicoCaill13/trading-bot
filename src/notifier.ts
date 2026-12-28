@@ -3,7 +3,7 @@ import { URL } from 'url';
 import config from './config';
 import { createLogger } from './logger';
 import { sendTelegramAlert } from './notificationManager';
-import { escapeTelegramHtml } from './telegramClient';
+import { escapeHtml } from './utils';
 import type { DiscordField } from './types';
 
 const log = createLogger('NOTIFIER');
@@ -31,7 +31,7 @@ function postJson(urlStr: string, payload: { embeds: DiscordEmbed[] }): Promise<
     try {
       parsed = new URL(urlStr);
     } catch {
-      log.warn(`Invalid webhook URL: ${urlStr}`);
+      log.warn('Invalid DISCORD_WEBHOOK_URL — Discord alert not sent');
       return resolve();
     }
 
@@ -91,7 +91,7 @@ async function sendDiscord(
 }
 
 function telegramHtml(title: string, message: string): string {
-  return `<b>${escapeTelegramHtml(title)}</b>\n${escapeTelegramHtml(message)}`;
+  return `<b>${escapeHtml(title)}</b>\n${escapeHtml(message)}`;
 }
 
 export async function alertInfo(

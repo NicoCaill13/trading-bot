@@ -1,7 +1,7 @@
 /**
  * Research-only market data access: multi-symbol bars over raw REST.
  *
- * The production path goes through the SDK one symbol at a time, which is right
+ * The production path reads the live universe one session at a time, which is right
  * for a live session but would take hours to sweep a whole universe over weeks
  * of history. This module exists for offline studies and is deliberately kept
  * out of src/ so nothing in the live bot can depend on it.

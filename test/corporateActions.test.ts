@@ -8,7 +8,7 @@ import {
   type CorporateActionsResponse,
   type SplitEvent,
 } from '../src/corporateActions';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from '../src/types';
 
 function bar(day: string, close: number, volume = 1_000): AlpacaBar {
   return {

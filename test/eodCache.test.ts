@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import config from '../src/config';
 import { readEodBars, writeEodBars, pruneEodCache } from '../src/eodCache';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from '../src/types';
 
 // Far-future sentinel: cannot collide with a real screener run in data/eod.
 const TRADING_DAY = '2099-01-02';

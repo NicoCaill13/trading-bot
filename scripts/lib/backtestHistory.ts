@@ -5,7 +5,7 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from '../../src/types';
 import alpaca from '../../src/alpacaClient';
 import config from '../../src/config';
 import { applySplits, loadSplitIndex, type SplitEvent } from '../../src/corporateActions';

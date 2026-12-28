@@ -9,7 +9,7 @@ import {
   writeSecretJsonAtomic,
   type TradingViewOAuthCredentials,
 } from '../src/tradingViewSync';
-import { toErrorMessage } from '../src/utils';
+import { escapeHtml, toErrorMessage } from '../src/utils';
 
 const log = createLogger('TV_AUTH');
 const AUTH_TIMEOUT_MS = 5 * 60_000;
@@ -188,7 +188,7 @@ function waitForAuthorizationCode(
       const finishWithError = (message: string): void => {
         res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
-          `<!doctype html><html><body style="font-family:sans-serif;padding:2rem"><h2>TradingView OAuth failed</h2><p>${message}</p></body></html>`,
+          `<!doctype html><html><body style="font-family:sans-serif;padding:2rem"><h2>TradingView OAuth failed</h2><p>${escapeHtml(message)}</p></body></html>`,
         );
         if (settled) return;
         settled = true;
@@ -197,12 +197,12 @@ function waitForAuthorizationCode(
         reject(new Error(message));
       };
 
-      if (oauthError !== null) {
-        finishWithError(`OAuth error: ${oauthError} ${oauthErrorDesc ?? ''}`.trim());
-        return;
-      }
       if (returnedState !== expectedState) {
         finishWithError('OAuth state mismatch');
+        return;
+      }
+      if (oauthError !== null) {
+        finishWithError(`OAuth error: ${oauthError} ${oauthErrorDesc ?? ''}`.trim());
         return;
       }
       if (code === null || code.trim() === '') {

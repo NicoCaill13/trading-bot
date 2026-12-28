@@ -1,7 +1,7 @@
-import config from './config';
+import { ALPACA_TIMEOUT_MS, alpacaAuthHeaders } from './alpacaHttp';
 import { createLogger } from './logger';
 import { toErrorMessage } from './utils';
-import type { AlpacaBar } from '@alpacahq/alpaca-trade-api';
+import type { AlpacaBar } from './types';
 
 const log = createLogger('CORP_ACTIONS');
 
@@ -207,10 +207,8 @@ export function alpacaAdjustedIndex(): SplitIndex {
 
 async function defaultFetcher(url: string): Promise<CorporateActionsResponse> {
   const response = await fetch(url, {
-    headers: {
-      'APCA-API-KEY-ID': config.alpaca.keyId,
-      'APCA-API-SECRET-KEY': config.alpaca.secretKey,
-    },
+    headers: alpacaAuthHeaders(),
+    signal: AbortSignal.timeout(ALPACA_TIMEOUT_MS),
   });
   const body: unknown = response.ok ? await response.json() : null;
   return { ok: response.ok, status: response.status, body };
